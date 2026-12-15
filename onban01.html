@@ -2159,7 +2159,7 @@ function renderPayment(){
   var total=lastOrderTotal||orderItems.reduce(function(s,c){return s+c.price*c.qty;},0);
   var wrap=document.getElementById('paymentContent');
   // 매장 픽업은 계좌이체 안내 없이 매장 결제 안내만 보여준다
-  if(ordererInfo.memo==='매장픽업'){_renderPickupPayBody(total,wrap);return;}
+  if(ordererInfo.memo==='매장픽업'){_renderPickupPayBody(total,wrap,ordererInfo.reserveDate);return;}
   wrap.innerHTML='<div style="text-align:center;padding:50px 20px;color:#aaa;font-size:14px;">계좌 정보 불러오는 중...</div>';
   // 계좌번호는 항상 구글시트에서 최신 조회 (localStorage 무시)
   fetch(API_URL+'/api/settings',{cache:'no-store'})
@@ -2207,13 +2207,14 @@ function _renderPaymentBody(total,wrap){
   wrap.appendChild(pw);
 }
 // 매장 픽업 주문 — 계좌 안내 없이 매장 결제 안내
-function _renderPickupPayBody(total,wrap){
+function _renderPickupPayBody(total,wrap,reserveDate){
   wrap.innerHTML='';
+  var sub=reserveDate?('예약 주문이 접수되었어요 · 픽업일 '+fmtDate(reserveDate)):'주문이 접수되었어요';
   var pw=document.createElement('div');
   pw.className='payment-wrap';
   pw.innerHTML=''
     +'<div class="payment-head"><span class="payment-icon">🏪</span><span class="payment-title">매장 픽업 안내</span></div>'
-    +'<div class="payment-sub">주문이 접수되었어요</div>'
+    +'<div class="payment-sub">'+sub+'</div>'
     +'<div class="bank-card" style="text-align:center;padding:26px 18px;">'
       +'<div style="font-size:17px;font-weight:900;line-height:1.6;">매장에서 결제하여 주세요</div>'
       +'<div style="font-size:12px;opacity:.8;margin-top:6px;">픽업 시 매장에서 결제해 주시면 됩니다</div>'
@@ -3454,7 +3455,14 @@ function submitReserveOrder(){
       _reserveSel={};
       _renderReserveList();
       _renderReserveBar();
-      showToast('예약 주문이 접수되었어요 ✅');
+      if(isPickup){
+        // 매장 픽업 예약은 일반 주문과 같은 매장 결제 안내 화면으로
+        ordererInfo={name:name,phone:phone,addr:addr,memo:memo,additionalRequest:req||'',reserveDate:reserveDate};
+        lastOrderTotal=total;
+        goPage('payment');
+      } else {
+        showToast('예약 주문이 접수되었어요 ✅');
+      }
     } else {
       showToast('저장 실패: '+(d.error||'오류'));
     }
