@@ -347,10 +347,12 @@ body{font-family:"Noto Sans KR",sans-serif;background:linear-gradient(to bottom,
 }
 .top-btn:hover{background:rgba(255,255,255,.30);}
 .top-btn svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;}
+.top-row1-btns{display:flex;gap:5px;align-items:center;flex-shrink:0;}
 .top-more-btn{display:none;}
 @media (max-width:600px){
   .top-btn-secondary{display:none;}
   .top-bar.top-more-open .top-btn-secondary{display:flex;}
+  .top-bar.top-more-open .top-row1-btns{flex-wrap:wrap;justify-content:flex-end;flex-shrink:1;}
   .top-more-btn{display:flex;}
 }
 /* 기존 .history-btn 호환 (다른 곳 참조 없음) */
@@ -609,16 +611,16 @@ select.reserve-info-inp{appearance:none;-webkit-appearance:none;background:#fff 
       <img class="top-bar-logo" id="topBarLogo" src="온반_로고.png" alt="오늘의 반찬">
       <div class="top-bar-sub" style="display:none;">엄마의 정성처럼 따뜻한 마음과 온기를 담았습니다</div>
     </div>
-    <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+    <div class="top-row1-btns">
       <button class="top-btn" onclick="goPage('list')">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
         메뉴 목록
       </button>
-      <button class="top-btn" onclick="openAiRecModal()">
-        🎯 AI 추천메뉴
-      </button>
       <button class="top-btn" onclick="goPage('discount')">
         💸 할인 메뉴
+      </button>
+      <button class="top-btn top-btn-secondary" onclick="openAiRecModal()">
+        🎯 AI 추천메뉴
       </button>
       <button class="top-btn top-btn-secondary" onclick="window.open('고객페이지_사용매뉴얼.html','_blank')">
         <svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -1157,7 +1159,7 @@ document.getElementById('rfApplyBtn').addEventListener('click',function(){
 document.getElementById('rfCancelBtn').addEventListener('click',function(){
   closeAiRecModal();
 });
-// 모바일 상단 메뉴 '더보기' — 접힌 보조 버튼(설명서/주문내역/예약주문/나의기록)을 펼침/닫음
+// 모바일 상단 메뉴 '더보기' — 접힌 보조 버튼(AI 추천메뉴/설명서/예약주문/나의기록)을 펼침/닫음
 function _topMoreClosedHTML(){
   return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/><circle cx="5" cy="12" r="1.6"/></svg>더보기';
 }
