@@ -104,6 +104,14 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
 .qty{background:#e8f5f4;color:#086266;font-size:13px;font-weight:700;padding:2px 8px;border-radius:6px;min-width:28px;text-align:center;}
 .del-btn{background:none;border:none;color:#ccc;font-size:16px;cursor:pointer;padding:2px 4px;flex-shrink:0;}
 .del-btn:hover{color:#e05;}
+/* 할인 메뉴 담기 */
+.dc-btn{background:none;border:1.5px solid #f3c6cf;color:#d6336c;border-radius:8px;font-size:13px;cursor:pointer;padding:2px 6px;flex-shrink:0;font-family:inherit;line-height:1.2;}
+.dc-btn:disabled{opacity:.3;cursor:not-allowed;}
+.dc-btn.in{background:#d6336c;color:#fff;border-color:#d6336c;}
+.dc-row{display:flex;align-items:center;gap:8px;background:#fff8fa;border:1px solid #f3c6cf;border-radius:10px;padding:8px 10px;margin-bottom:6px;flex-wrap:wrap;}
+.dc-row .nm{flex:1;min-width:140px;font-size:13px;font-weight:700;color:#222;}
+.dc-row input{width:64px;height:28px;border:1px solid #ddd;border-radius:6px;padding:0 6px;font-family:inherit;font-size:13px;box-sizing:border-box;}
+.dc-row .lbl{font-size:11px;color:#888;font-weight:400;}
 .kakao-box{background:#FEE500;border-radius:12px;padding:16px;margin-bottom:14px;}
 .kakao-header{font-size:13px;font-weight:700;color:#3A1D1D;margin-bottom:8px;}
 .kakao-body{font-size:13px;color:#3A1D1D;white-space:pre-wrap;line-height:1.9;font-family:monospace;max-height:280px;overflow-y:auto;outline:none;}
@@ -576,6 +584,21 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
     <div class="legend" id="catLegend"></div>
     <div class="tabs" id="filterTabs"></div>
     <div class="menu-list" id="menuList"></div>
+  </div>
+  <div class="card" id="discountCard">
+    <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+      <span>💸 할인 메뉴 <small id="discountDateLbl" style="font-weight:400;color:#888;"></small></span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <span style="font-size:12px;color:#555;">일괄 할인율</span>
+        <input type="number" id="discountRate" value="20" min="0" max="90" style="width:52px;height:28px;border:1px solid #ddd;border-radius:6px;padding:0 6px;font-family:inherit;font-size:13px;box-sizing:border-box;">
+        <span style="font-size:12px;color:#555;">%</span>
+        <button onclick="applyDiscountRate()" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">적용</button>
+        <button onclick="confirmDiscountMenu()" style="background:#d6336c;color:#fff;border:none;border-radius:20px;padding:5px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">✅ 확정</button>
+        <button onclick="clearDiscountMenu()" style="background:#eee;color:#555;border:none;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">비우기</button>
+      </div>
+    </div>
+    <div id="discountStatus" style="font-size:12px;color:#888;margin-bottom:8px;line-height:1.6;"></div>
+    <div id="discountList"></div>
   </div>
 </div>
 <div id="page-kakao" class="page">
@@ -1538,6 +1561,7 @@ function selectDate(iso){
   if(_blockIfSaving())return;
   _editingPrice=false;   // 가격 편집 중 다른 날짜로 넘어가면 폴링이 영영 안 멈춰있지 않도록 리셋
   workDate=iso;
+  _discountDraft=[];loadDiscountMenu();   // 할인 게시일(작업일+1)이 바뀌므로 담아둔 목록은 새로 시작
   document.getElementById('dateDisplayBtn').textContent=fmtDate(iso);
   loadMenus(iso);filterCat='전체';renderAll();renderHistory();renderOrders();
   if(_histSubTab==='reserved')loadReservedOrders();
@@ -1897,6 +1921,96 @@ function renderFilterTabs(){
   document.getElementById('filterTabs').innerHTML='';
 }
 function setFilter(cat){filterCat=cat;renderFilterTabs();renderMenuList();}
+// ── 할인 메뉴 (전날 재고 → 다음날 할인) ──
+// 당일 목록에서 재고가 남은 메뉴를 💸로 담고 '확정'하면 settings.discountMenu 한 값으로 저장되어
+// 게시일(작업일+1) 고객 첫 화면의 "할인 메뉴"에 표시된다. 날짜별 하나만 유지(확정 시 통째로 덮어씀).
+var _discountDraft=[];       // [{key,menuId,name,cat,price,salePrice,qty,child}]
+var _discountSaved=null;     // 서버에 확정돼 있는 값 {date,items,confirmedAt}
+function _discountDate(){return toISO(new Date(new Date(workDate+'T00:00:00').getTime()+24*60*60*1000));}
+function _discountKey(m){return 'dc-'+(m.menuId!=null?m.menuId:m.name);}
+function _discountHas(m){var k=_discountKey(m);return _discountDraft.some(function(d){return d.key===k;});}
+function _discountDefaultSale(price){var r=Number(document.getElementById('discountRate').value)||0;var v=Math.round(price*(100-r)/100*2)/2;return Math.max(0.5,v);}
+function _fmtMD(iso){return iso?(iso.slice(5,7).replace(/^0/,'')+'/'+iso.slice(8,10).replace(/^0/,'')):'';}
+function toggleDiscount(id){
+  var m=menus.find(function(x){return x.id===id;});
+  if(!m)return;
+  var k=_discountKey(m);
+  var i=_discountDraft.findIndex(function(d){return d.key===k;});
+  if(i>=0){_discountDraft.splice(i,1);}
+  else{
+    var st=Number(m.stock)||0;
+    if(st===0){showToast('재고가 없는 메뉴는 할인 목록에 담을 수 없어요.');return;}
+    _discountDraft.push({key:k,menuId:m.menuId!=null?m.menuId:null,name:m.name,cat:m.cat,price:Number(m.price)||0,salePrice:_discountDefaultSale(Number(m.price)||0),qty:st>0?st:10,child:!!m.child});
+  }
+  renderMenuList();renderDiscountList();
+}
+function _discountSetField(i,f,v){var d=_discountDraft[i];if(!d)return;v=Number(v);if(isNaN(v))return;d[f]=(f==='qty')?Math.max(1,Math.floor(v)):Math.max(0,v);}
+function _discountRemove(i){_discountDraft.splice(i,1);renderMenuList();renderDiscountList();}
+function applyDiscountRate(){_discountDraft.forEach(function(d){d.salePrice=_discountDefaultSale(d.price);});renderDiscountList();}
+function renderDiscountList(){
+  var el=document.getElementById('discountList'),st=document.getElementById('discountStatus'),dl=document.getElementById('discountDateLbl');
+  if(!el)return;
+  var dd=_discountDate();
+  if(dl)dl.textContent='('+_fmtMD(dd)+' 게시)';
+  var savedSame=!!(_discountSaved&&_discountSaved.date===dd&&_discountSaved.items.length);
+  var savedOther=!!(_discountSaved&&_discountSaved.date!==dd&&_discountSaved.items.length);
+  if(st){
+    var sold=savedSame?_discountSaved.items.reduce(function(a,it){return a+((Number(it.qty)||0)-(Number(it.remain==null?it.qty:it.remain)||0));},0):0;
+    st.innerHTML=(savedSame?'<span style="color:#d6336c;font-weight:700;">✅ '+_fmtMD(dd)+' 할인 메뉴 '+_discountSaved.items.length+'개 확정됨'+(sold?' · 판매 '+sold+'개':'')+'</span> — 바꾸려면 목록을 고치고 다시 확정<br>':'')
+      +(savedOther?'<span>현재 확정된 할인 메뉴: '+_fmtMD(_discountSaved.date)+' '+_discountSaved.items.length+'개 (확정하면 이 목록으로 바뀜)</span><br>':'')
+      +'메뉴 목록에서 💸 버튼을 눌러 재고가 남은 메뉴를 담고, 할인가·수량을 고친 뒤 확정하세요.';
+  }
+  if(!_discountDraft.length){el.innerHTML='<div class="empty">담긴 할인 메뉴가 없어요.</div>';return;}
+  el.innerHTML=_discountDraft.map(function(d,i){
+    return '<div class="dc-row">'
+      +'<span class="nm">'+getMenuEmoji(d.name,d.cat)+' '+d.name+' <span class="lbl">'+d.cat+' · 정가 '+Number(d.price).toLocaleString()+'천원</span></span>'
+      +'<span class="lbl">할인가</span><input type="number" step="0.5" min="0" value="'+d.salePrice+'" onchange="_discountSetField('+i+',\'salePrice\',this.value)">'
+      +'<span class="lbl">수량</span><input type="number" min="1" value="'+d.qty+'" onchange="_discountSetField('+i+',\'qty\',this.value)">'
+      +'<button class="del-btn" onclick="_discountRemove('+i+')">&#10005;</button>'
+      +'</div>';
+  }).join('');
+}
+function loadDiscountMenu(){
+  apiFetch('/api/settings',function(err,d){
+    if(err||!d||!d.success)return;
+    var dm=d.data&&d.data.discountMenu;
+    _discountSaved=(dm&&Array.isArray(dm.items))?dm:null;
+    if(_discountSaved&&_discountSaved.date===_discountDate()&&!_discountDraft.length){
+      _discountDraft=_discountSaved.items.map(function(it){return{key:it.key,menuId:it.menuId,name:it.name,cat:it.cat,price:Number(it.price)||0,salePrice:Number(it.salePrice)||0,qty:Number(it.qty)||1,child:!!it.child};});
+    }
+    renderMenuList();renderDiscountList();
+  });
+}
+function confirmDiscountMenu(){
+  if(!_discountDraft.length){showToast('담긴 할인 메뉴가 없어요.');return;}
+  var dd=_discountDate();
+  var bad=_discountDraft.filter(function(d){return !(d.salePrice>0)||!(d.qty>0);});
+  if(bad.length){showToast('할인가와 수량을 확인해주세요: '+bad.map(function(d){return d.name;}).join(', '));return;}
+  showConfirm(_fmtMD(dd)+' 할인 메뉴 '+_discountDraft.length+'개를 확정할까요?\n\n확정하면 '+_fmtMD(dd)+' 고객 첫 화면의 "할인 메뉴"에 표시돼요.',function(){
+    var prevItems=(_discountSaved&&_discountSaved.date===dd)?_discountSaved.items:[];
+    var payload={date:dd,confirmedAt:new Date().toISOString(),items:_discountDraft.map(function(d){
+      // 이미 팔린 수량은 유지 — 재확정해도 남은 수량이 되살아나지 않게
+      var prev=prevItems.find(function(p){return p.key===d.key;});
+      var soldCnt=prev?Math.max(0,(Number(prev.qty)||0)-(Number(prev.remain==null?prev.qty:prev.remain)||0)):0;
+      return{key:d.key,menuId:d.menuId,name:d.name,cat:d.cat,price:d.price,salePrice:d.salePrice,qty:d.qty,remain:Math.max(0,d.qty-soldCnt),child:d.child};
+    })};
+    apiPost('/api/settings',{discountMenu:payload},function(err,d){
+      if(err||!d||!d.success){showToast('⚠️ 확정 실패 — 다시 시도해주세요.');return;}
+      _discountSaved=payload;renderDiscountList();showToast('✅ '+_fmtMD(dd)+' 할인 메뉴 확정');
+    });
+  },'네, 확정');
+}
+function clearDiscountMenu(){
+  var hasSaved=!!(_discountSaved&&_discountSaved.items.length);
+  if(!_discountDraft.length&&!hasSaved)return;
+  showConfirm('할인 목록을 비울까요?'+(hasSaved?'\n\n확정돼 있던 '+_fmtMD(_discountSaved.date)+' 할인 메뉴도 고객 화면에서 내려가요.':''),function(){
+    _discountDraft=[];
+    apiPost('/api/settings',{discountMenu:{date:'',items:[]}},function(err,d){
+      if(err||!d||!d.success)showToast('⚠️ 서버 반영 실패');
+      _discountSaved=null;renderMenuList();renderDiscountList();
+    });
+  },'네, 비우기');
+}
 function renderMenuList(){
   var list=document.getElementById('menuList');
   var filtered=filterCat==='전체'?menus:menus.filter(function(m){return m.cat===filterCat;});
@@ -1919,6 +2033,7 @@ function renderMenuList(){
       '<div class="name"><span class="name-edit" onclick="openMenuEditPopup('+m.id+')">'+menuDisplayName(m.name,m.cat)+chEl+' <span class="edit-pen">✏️</span></span></div>'+
       '<div class="price-wrap"><span class="price-display" id="pd_'+m.id+'" onclick="startEditPrice('+m.id+')">'+(m.price||0).toLocaleString()+'천원</span><input class="price-input" id="pi_'+m.id+'" type="number" min="1" value="'+(m.price||0)+'" onblur="commitPrice('+m.id+')" onkeydown="if(event.key===\'Enter\')commitPrice('+m.id+');if(event.key===\'Escape\')cancelPrice('+m.id+');"></div>'+
       '<div class="qty-ctrl"><button class="qty-btn" onclick="changeStock('+m.id+',-1)">-</button><span class="qty">'+(m.stock||0)+'</span><button class="qty-btn" onclick="changeStock('+m.id+',1)">+</button></div>'+
+      '<button class="dc-btn'+(_discountHas(m)?' in':'')+'" title="할인 메뉴에 담기" onclick="toggleDiscount('+m.id+')"'+((Number(m.stock)||0)===0?' disabled':'')+'>💸</button>'+
       '<button class="del-btn" onclick="deleteMenu('+m.id+')">&#10005;</button>'+
     '</div>';
   }).join('');
@@ -5063,7 +5178,7 @@ window.onload=function(){
     renderAll();renderAllFilterTabs();
   });
   populateCatSelect('menuCat','전체',true);populateCatSelect('newMenuCat','메인');
-  workDate=toISO(new Date());loadMenus(workDate);_startMenuSSE(workDate);
+  workDate=toISO(new Date());loadMenus(workDate);_startMenuSSE(workDate);loadDiscountMenu();
   _updateSaveBtn();
   _watchOverlaysForSaveBtn();
   _watchMenuListInteraction();

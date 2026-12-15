@@ -75,6 +75,35 @@ function deviceIdOf(req) {
 function _isEventItem(it) {
   return !!it && (it.menuId === 'EVENT' || it.cat === '이벤트' || String(it.menuId || '').startsWith('evt-'));
 }
+// 할인 메뉴 항목 — 관리자가 전날 재고에서 담아 확정한 목록(settings.discountMenu). daily_menus 재고·단가와 무관하게
+// discountMenu의 남은 수량(remain)·할인가(salePrice)로 검증한다.
+function _isDiscountItem(it) {
+  return !!it && (it.discount === true || String(it.menuId || '').startsWith('dc-'));
+}
+async function _readDiscountMenu(conn, lock) {
+  const [rows] = await conn.execute("SELECT v FROM settings WHERE k='discountMenu'" + (lock ? ' FOR UPDATE' : ''));
+  if (!rows.length) return null;
+  try { const v = JSON.parse(rows[0].v); return (v && Array.isArray(v.items)) ? v : null; } catch { return null; }
+}
+async function _writeDiscountMenu(conn, dm) {
+  const val = JSON.stringify(dm);
+  await conn.execute('INSERT INTO settings (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v=?', ['discountMenu', val, val]);
+}
+function _discountRemainOf(rec) { return Number(rec.remain == null ? rec.qty : rec.remain) || 0; }
+function _findDiscountRec(dm, item) { return dm.items.find(r => r.key === item.menuId || r.name === item.name); }
+// 주문취소(+1)·취소해제(-1) 때 할인 메뉴 남은 수량 되돌리기 — 게시일이 주문일과 다르면 손대지 않는다
+async function _adjustDiscountRemain(conn, date, items, sign) {
+  const dItems = (items || []).filter(_isDiscountItem);
+  if (!dItems.length) return;
+  const dm = await _readDiscountMenu(conn, true);
+  if (!dm || dm.date !== date) return;
+  for (const it of dItems) {
+    const rec = _findDiscountRec(dm, it);
+    if (!rec) continue;
+    rec.remain = Math.max(0, Math.min(Number(rec.qty) || 0, _discountRemainOf(rec) + sign * (Number(it.qty) || 1)));
+  }
+  await _writeDiscountMenu(conn, dm);
+}
 // 주문의 '이벤트 메뉴 구성' 서명 — 이름×수량을 정렬해 이은 문자열. 담은 순서·단가와 무관하게 같은 구성이면 같다.
 function _eventSignature(items) {
   return (items || []).filter(_isEventItem).map(it => String(it.name || '').trim() + '×' + (Number(it.qty) || 1)).sort().join('|');
@@ -933,6 +962,7 @@ app.post('/api/orders', async (req, res) => {
         // 재고 확인 (FOR UPDATE — 동시 주문 직렬화)
         const soldOut = [];
         for (const item of items) {
+          if (_isDiscountItem(item)) continue;   // 할인 항목은 아래에서 discountMenu로 따로 검증
           const byId = item.menuId != null;
           const [rows] = await conn.execute(
             byId ? 'SELECT stock FROM daily_menus WHERE date=? AND menu_id=? FOR UPDATE'
@@ -948,12 +978,33 @@ app.post('/api/orders', async (req, res) => {
         }
         // 재고 차감
         for (const item of items) {
+          if (_isDiscountItem(item)) continue;
           const byId = item.menuId != null;
           await conn.execute(
             byId ? 'UPDATE daily_menus SET stock = stock - ? WHERE date=? AND menu_id=?'
                  : 'UPDATE daily_menus SET stock = stock - ? WHERE date=? AND name=?',
             [item.qty || 1, date, byId ? item.menuId : item.name]
           );
+        }
+        // 할인 메뉴 항목 — 오늘 게시된 discountMenu의 남은 수량으로 검증·차감, 단가는 확정된 할인가로 고정
+        const discountItems = items.filter(_isDiscountItem);
+        if (discountItems.length) {
+          const dm = await _readDiscountMenu(conn, true);
+          if (!dm || dm.date !== date) { await conn.rollback(); conn.release(); return err(res, '오늘은 할인 메뉴가 없어요.', 409); }
+          const short = [];
+          for (const item of discountItems) {
+            const rec = _findDiscountRec(dm, item);
+            const remain = rec ? _discountRemainOf(rec) : 0;
+            if (!rec || remain < (item.qty || 1)) short.push({ name: item.name, available: remain });
+          }
+          if (short.length) { await conn.rollback(); conn.release(); return res.json({ success: false, soldOut: short }); }
+          for (const item of discountItems) {
+            const rec = _findDiscountRec(dm, item);
+            rec.remain = _discountRemainOf(rec) - (item.qty || 1);
+            item.price = Number(rec.salePrice) || 0;
+            item.cat = '할인';
+          }
+          await _writeDiscountMenu(conn, dm);
         }
       }
 
@@ -967,7 +1018,7 @@ app.post('/api/orders', async (req, res) => {
         // 이벤트 항목은 아래 조회를 건너뛴다. 옛 단일 이벤트('EVENT')만 건너뛰던 것을 새 이벤트 항목('evt-N')으로 넓히지
         // 않아서, 이름이 우연히 같은 그날 일일 메뉴가 있으면 그 단가로 덮어써졌다(예: 알배추물김치 일반 6 vs 이벤트 12
         // → 이벤트 주문 3건이 6천원으로 저장됨, 2026-09-20 발견).
-        if (_isEventItem(item)) continue;
+        if (_isEventItem(item) || _isDiscountItem(item)) continue;
         let dbPrice = null;
         if (item.menuId != null) {
           const [dr] = await conn.execute(
@@ -1076,7 +1127,9 @@ app.put('/api/orders/:id/status', async (req, res) => {
 
       // 취소 시 재고 복원 (menu_id 우선, 없으면 name 폴백) — 예약주문 제외
       if (wasActive && nowCancelled && !isReserveOrder) {
+        await _adjustDiscountRemain(conn, orderDate, items, +1);
         for (const item of items) {
+          if (_isDiscountItem(item)) continue;
           const byId = item.menuId != null;
           await conn.execute(
             byId ? 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND menu_id=?'
@@ -1087,7 +1140,9 @@ app.put('/api/orders/:id/status', async (req, res) => {
       }
       // 취소 해제(재주문 실패 롤백) 시 재고 재차감 (menu_id 우선, 없으면 name 폴백) — 예약주문 제외
       if (wasCancelled && nowActive && !isReserveOrder) {
+        await _adjustDiscountRemain(conn, orderDate, items, -1);
         for (const item of items) {
+          if (_isDiscountItem(item)) continue;
           const byId = item.menuId != null;
           await conn.execute(
             byId ? 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND menu_id=?'
@@ -1426,7 +1481,7 @@ app.delete('/api/customers-master/:id', requireAdmin, async (req, res) => {
 // 관리자 토큰이 있을 때만 내려준다 — 문자 발송 주소와 연락처가 새어나가지 않도록.
 // categories 는 별도 취급(아래) — settings 테이블이 아니라 categories 테이블이 원본이고,
 // 고객 화면도 색상이 필요하므로 인증 여부와 무관하게 항상 공개한다.
-const PUBLIC_SETTING_KEYS = ['banks', 'reserveEvent', 'reserveEventMenu'];
+const PUBLIC_SETTING_KEYS = ['banks', 'reserveEvent', 'reserveEventMenu', 'discountMenu'];
 
 // 설정 로드 (GET /api/settings)
 app.get('/api/settings', async (req, res) => {
