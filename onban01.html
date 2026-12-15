@@ -691,9 +691,9 @@ select.reserve-info-inp{appearance:none;-webkit-appearance:none;background:#fff 
       <div class="orderer-label">배송방법</div>
       <select class="orderer-input" id="ordererMemo" required onchange="_updateDeliveryFee()" style="margin-bottom:0;">
         <option value="" disabled>배송방법 선택 (필수)</option>
-        <option value="경비원실" selected>경비원실</option>
         <option value="문앞">문앞</option>
         <option value="택배함">택배함</option>
+        <option value="경비원실" selected>경비원실</option>
         <option value="현관에서직접수령">현관에서 직접 수령</option>
         <option value="매장픽업">매장 픽업</option>
       </select>
@@ -767,9 +767,9 @@ select.reserve-info-inp{appearance:none;-webkit-appearance:none;background:#fff 
       <span class="reserve-info-lbl">배송 방법 *</span>
       <select class="reserve-info-inp" id="reserveMemo" onchange="_updateReserveTotal();_applyReserveDateRange();">
         <option value="" disabled selected>배송방법 선택 (필수)</option>
-        <option value="경비원실">경비원실</option>
         <option value="문앞">문앞</option>
         <option value="택배함">택배함</option>
+        <option value="경비원실">경비원실</option>
         <option value="현관에서직접수령">현관에서 직접 수령</option>
         <option value="매장픽업">매장 픽업</option>
       </select>
@@ -2880,7 +2880,7 @@ function _histExtraHtml(id,text){
     +'</div>'
     +'</div>';
 }
-var _MEMO_OPTS=['경비원실','문앞','택배함','현관에서 직접 수령','매장픽업'];
+var _MEMO_OPTS=['문앞','택배함','경비원실','현관에서 직접 수령','매장픽업'];
 function histEditMemo(id){
   var ords=JSON.parse(localStorage.getItem('orders')||'[]');
   var ord=ords.find(function(o){return o.id===id;})||{};
