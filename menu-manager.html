@@ -595,14 +595,18 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
         <button onclick="switchPage('manage')" style="background:#fff;color:#555;border:1.5px solid #ddd;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">← 메뉴 관리</button>
         <button onclick="buildDiscountFromStock()" style="background:#fff;color:#d6336c;border:1.5px solid #d6336c;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">🔄 현재 재고로 다시 담기</button>
-        <button onclick="applyTierDiscount()" title="재고 3개 이상 8할 · 2개 7할 · 1개 5할" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">재고별 할인가(8·7·5할)</button>
-        <span style="font-size:12px;color:#555;">일괄 할인율</span>
-        <input type="number" id="discountRate" value="20" min="0" max="90" style="width:52px;height:28px;border:1px solid #ddd;border-radius:6px;padding:0 6px;font-family:inherit;font-size:13px;box-sizing:border-box;">
-        <span style="font-size:12px;color:#555;">%</span>
-        <button onclick="applyDiscountRate()" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">적용</button>
         <button onclick="confirmDiscountMenu()" style="background:#d6336c;color:#fff;border:none;border-radius:20px;padding:5px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">✅ 확정</button>
         <button onclick="clearDiscountMenu()" style="background:#eee;color:#555;border:none;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">비우기</button>
       </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;background:#f8fffe;border:1px solid #e0efee;border-radius:10px;">
+      <span style="font-size:12px;color:#555;font-weight:700;">할인가 일괄 변경</span>
+      <button onclick="applyTierDiscount()" title="재고 3개 이상 8할 · 2개 7할 · 1개 5할" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">재고별 할인가(8·7·5할)</button>
+      <span style="font-size:12px;color:#888;">또는</span>
+      <span style="font-size:12px;color:#555;">일괄 할인율</span>
+      <input type="number" id="discountRate" value="20" min="0" max="90" style="width:52px;height:28px;border:1px solid #ddd;border-radius:6px;padding:0 6px;font-family:inherit;font-size:13px;box-sizing:border-box;">
+      <span style="font-size:12px;color:#555;">%</span>
+      <button onclick="applyDiscountRate()" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">적용</button>
     </div>
     <p style="font-size:12px;color:#888;margin:0 0 8px;line-height:1.6;">메뉴 관리의 <b>💸 할인 메뉴 저장</b>을 누르면 작업일 메뉴 중 재고가 남은 것이 여기 담겨요. 할인가는 재고 <b>3개 이상 8할 · 2개 7할 · 1개 5할</b>로 자동 계산되고, 수량은 남은 재고예요. 할인가·수량을 고친 뒤 <b>확정</b>하면 게시일 고객 첫 화면의 "할인 메뉴"에서 주문할 수 있어요.</p>
     <div id="discountStatus" style="font-size:12px;color:#888;margin-bottom:8px;line-height:1.6;"></div>
