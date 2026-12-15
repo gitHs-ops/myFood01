@@ -2158,6 +2158,8 @@ function renderOrder(){
 function renderPayment(){
   var total=lastOrderTotal||orderItems.reduce(function(s,c){return s+c.price*c.qty;},0);
   var wrap=document.getElementById('paymentContent');
+  // 매장 픽업은 계좌이체 안내 없이 매장 결제 안내만 보여준다
+  if(ordererInfo.memo==='매장픽업'){_renderPickupPayBody(total,wrap);return;}
   wrap.innerHTML='<div style="text-align:center;padding:50px 20px;color:#aaa;font-size:14px;">계좌 정보 불러오는 중...</div>';
   // 계좌번호는 항상 구글시트에서 최신 조회 (localStorage 무시)
   fetch(API_URL+'/api/settings',{cache:'no-store'})
@@ -2195,6 +2197,33 @@ function _renderPaymentBody(total,wrap){
     +'<div class="payment-note">'
       +'ℹ 입금 후 주문이 확정됩니다.<br>'
       +'ℹ 입금자명을 주문자 성함으로 해주세요.<br>'
+      +'ℹ 문의: 주문 내역의 추가 요청으로 연락주세요.'
+    +'</div>'
+    +'<button type="button" class="btn-home" onclick="goHome()">'
+      +'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>'
+      +'메뉴 목록으로'
+    +'</button>'
+    +'';
+  wrap.appendChild(pw);
+}
+// 매장 픽업 주문 — 계좌 안내 없이 매장 결제 안내
+function _renderPickupPayBody(total,wrap){
+  wrap.innerHTML='';
+  var pw=document.createElement('div');
+  pw.className='payment-wrap';
+  pw.innerHTML=''
+    +'<div class="payment-head"><span class="payment-icon">🏪</span><span class="payment-title">매장 픽업 안내</span></div>'
+    +'<div class="payment-sub">주문이 접수되었어요</div>'
+    +'<div class="bank-card" style="text-align:center;padding:26px 18px;">'
+      +'<div style="font-size:17px;font-weight:900;line-height:1.6;">매장에서 결제하여 주세요</div>'
+      +'<div style="font-size:12px;opacity:.8;margin-top:6px;">픽업 시 매장에서 결제해 주시면 됩니다</div>'
+    +'</div>'
+    +'<div class="amount-box">'
+      +'<div class="amount-label">결제할 금액</div>'
+      +'<div class="amount-value">'+comma(total)+'천원</div>'
+    +'</div>'
+    +'<div class="payment-note">'
+      +'ℹ 계좌 입금은 필요 없습니다.<br>'
       +'ℹ 문의: 주문 내역의 추가 요청으로 연락주세요.'
     +'</div>'
     +'<button type="button" class="btn-home" onclick="goHome()">'
