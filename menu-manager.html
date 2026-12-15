@@ -4047,10 +4047,11 @@ function _buildAdminOrderCard(order){
     card.appendChild(addWrap);
 
     var primary=null;
+    var isPickupOrder=String(order.memo||'').split(' / ')[0].trim()==='매장픽업';
     if(order.status==='pending'){
       primary={label:_isReserveOrder(order)?'✅ 예약 주문 접수':'✅ 주문 접수',fn:confirmOrder};
     }else if(order.status==='confirmed'){
-      primary={label:'✅ 배송완료',fn:deliverOrder};
+      primary={label:isPickupOrder?'✅ 픽업완료':'✅ 배송완료',fn:deliverOrder};
     }
 
     var actions=document.createElement('div');
@@ -4206,7 +4207,11 @@ function fmtDateTime(date, time){
 
 
 function confirmOrder(id){
-  showConfirm('입금을 확인하셨나요?\n\n접수완료로 바꾸면 고객에게 접수 알림이 나가고, 되돌릴 수 없어요.',function(){
+  // 매장 픽업은 입금 확인이 없다(새 주문은 서버가 바로 접수완료로 저장, 여기는 예전 대기중 건 처리용)
+  var _po=_findOrder(getOrders(),id);
+  var _isPickup=!!_po&&String(_po.memo||'').split(' / ')[0].trim()==='매장픽업';
+  var _msg=_isPickup?'매장 픽업 주문이에요. 입금 확인 없이 접수완료로 바꿀까요?':'입금을 확인하셨나요?\n\n접수완료로 바꾸면 고객에게 접수 알림이 나가고, 되돌릴 수 없어요.';
+  showConfirm(_msg,function(){
     var orders=getOrders();
     var o=_findOrder(orders,id);
     if(!o)return;
@@ -4222,7 +4227,7 @@ function confirmOrder(id){
         renderOrders();
       })
       .catch(function(){showToast('⚠️ 연결 오류 — 접수완료가 반영되지 않았어요.');renderOrders();});
-  },'네, 입금 확인했어요');
+  },_isPickup?'네, 접수할게요':'네, 입금 확인했어요');
 }
 
 

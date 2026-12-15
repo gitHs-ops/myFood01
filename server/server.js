@@ -1000,20 +1000,25 @@ app.post('/api/orders', async (req, res) => {
       }
       order.total = serverTotal;   // 알림 문구에도 검산된 금액이 쓰이도록
 
+      // 매장 픽업은 입금 확인 단계가 없다 — 관리자가 '주문 접수'를 누르지 않아도 바로 접수완료(confirmed).
+      // 예약 픽업은 접수 시점에 date를 예약일로 맞춘다(관리자 '주문 접수' 처리와 같은 규칙).
+      const initStatus = isPickup ? 'confirmed' : (order.status||'pending');
+      const rowDate    = (isPickup && order.reserveDate) ? order.reserveDate : date;
+
       // 주문 저장
       await conn.execute(
         'INSERT INTO orders (id,date,time,name,phone,addr,memo,items,total,status,is_reorder,additional_request,device_id,reserve_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [
-          order.id, date, order.time||'',
+          order.id, rowDate, order.time||'',
           order.name||'', order.phone||'', order.addr||'', order.memo||'',
           JSON.stringify(items), serverTotal,
-          order.status||'pending', order.isReorder?1:0,
+          initStatus, order.isReorder?1:0,
           order.additionalRequest||'', order.deviceId||null,
           order.reserveDate||null
         ]
       );
       await conn.commit(); conn.release();
-      broadcast('order_new', { orderId: order.id, date });
+      broadcast('order_new', { orderId: order.id, date: rowDate });
       ok(res, { action: 'inserted' });
       _notifyOrder(order, !!order.isReorder);
       // 일반 주문은 order_customer, 예약주문은 order_reserve로 갈라 남긴다. 이미 커밋·release·응답이 끝난 뒤라
