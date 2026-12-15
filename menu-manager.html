@@ -366,7 +366,9 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
 }
 .order-filter-tab.active{background:#086266;color:#fff;border-color:#086266;}
 /* 예약주문 필터 버튼 — 필터 행에서 빼서 주문 관리 카드 바로 위에 따로 둔다(예약주문 보라색 계열) */
-.order-reserve-top{margin-bottom:10px;}
+.order-reserve-top{margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;}
+.order-filter-tab.order-discount-top-btn{background:#fde7ee;color:#d6336c;border-color:#f3c6cf;}
+.order-filter-tab.order-discount-top-btn.active{background:#d6336c;color:#fff;border-color:#d6336c;}
 .order-filter-tab.order-reserve-top-btn{padding:7px 18px;font-size:13px;font-weight:700;background:#ede7f6;color:#6a1b9a;border-color:#d1c4e9;}
 .order-filter-tab.order-reserve-top-btn.active{background:#6a1b9a;color:#fff;border-color:#6a1b9a;}
 /* ── 예약된 메뉴 목록 내보내기(PDF 저장·텍스트 저장·인쇄하기) ── */
@@ -775,6 +777,7 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
 <div id="page-orders" class="page">
   <div class="order-reserve-top">
     <button class="order-filter-tab order-reserve-top-btn" id="reserveOrderTopBtn" data-f="예약주문" onclick="setOrderFilter('예약주문')">📅 예약주문</button>
+    <button class="order-filter-tab order-reserve-top-btn order-discount-top-btn" id="discountOrderTopBtn" data-f="할인주문" onclick="setOrderFilter('할인주문')">💸 할인주문</button>
   </div>
   <div class="card">
     <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;">
@@ -3960,6 +3963,10 @@ function _isNewAddReq(o){return !!(o.additionalRequest&&!o.addreqAcked&&o.status
 function _isReserveOrder(o){
   return !!o.reserveDate;
 }
+// 할인주문 판별 — 항목 중 할인 메뉴(서버가 cat '할인'으로 고정, 고객이 discount:true 전송, menuId 'dc-…')가 하나라도 있으면
+function _isDiscountOrder(o){
+  return !!(o.items&&o.items.some(function(it){return it.discount===true||it.cat==='할인'||String(it.menuId||it.id||'').indexOf('dc-')===0;}));
+}
 function _reserveDateBadge(reserveDate){
   if(!reserveDate)return '';
   var p=reserveDate.split('-');
@@ -4055,13 +4062,15 @@ function renderOrdersList(today,todayOrders){
   var delivered=todayOrders.filter(function(o){return o.status==='delivered';}).length;
   var cancelled=todayOrders.filter(function(o){return o.status==='cancelled';}).length;
   var reserve=todayOrders.filter(_isReserveOrder).length;
+  var discountCnt=todayOrders.filter(_isDiscountOrder).length;
   document.getElementById('orderStats').innerHTML=
     '<div class="order-stat"><div class="order-stat-num">'+todayOrders.length+'</div><div class="order-stat-lbl">전체</div></div>'+
     '<div class="order-stat"><div class="order-stat-num" style="color:#E9A826;">'+pending+'</div><div class="order-stat-lbl">대기중</div>'+(pending?'<div style="font-size:10px;color:#E9A826;font-weight:700;margin-top:2px;white-space:nowrap;">미입금 '+Number(pendingSum||0).toLocaleString()+'천원</div>':'')+'</div>'+
     '<div class="order-stat"><div class="order-stat-num" style="color:#1D9E75;">'+confirmed+'</div><div class="order-stat-lbl">주문접수</div></div>'+
     '<div class="order-stat"><div class="order-stat-num" style="color:#086266;">'+delivered+'</div><div class="order-stat-lbl">배송완료</div></div>'+
     '<div class="order-stat"><div class="order-stat-num" style="color:#999;">'+cancelled+'</div><div class="order-stat-lbl">취소된주문</div></div>'+
-    (reserve?'<div class="order-stat"><div class="order-stat-num" style="color:#6a1b9a;">'+reserve+'</div><div class="order-stat-lbl">예약주문</div></div>':'');
+    (reserve?'<div class="order-stat"><div class="order-stat-num" style="color:#6a1b9a;">'+reserve+'</div><div class="order-stat-lbl">예약주문</div></div>':'')+
+    (discountCnt?'<div class="order-stat"><div class="order-stat-num" style="color:#d6336c;">'+discountCnt+'</div><div class="order-stat-lbl">할인주문</div></div>':'');
 
   // 필터 탭 — '예약주문'은 카드 위 별도 버튼(reserveOrderTopBtn)으로 뺐다
   var filterLabels=[['all','전체'],['pending','대기중'],['confirmed','주문접수'],['delivered','배송완료'],['cancelled','취소된주문']];
@@ -4070,6 +4079,8 @@ function renderOrdersList(today,todayOrders){
   }).join('');
   var _rsvTop=document.getElementById('reserveOrderTopBtn');
   if(_rsvTop)_rsvTop.classList.toggle('active',orderFilter==='예약주문');
+  var _dcTop=document.getElementById('discountOrderTopBtn');
+  if(_dcTop)_dcTop.classList.toggle('active',orderFilter==='할인주문');
   document.querySelectorAll('.order-filter-tab').forEach(function(btn){
     btn.onclick=function(){setOrderFilter(this.getAttribute('data-f'));};
   });
@@ -4083,6 +4094,7 @@ function renderOrdersList(today,todayOrders){
   });
   var filtered=orderFilter==='all'?todayOrders
     :orderFilter==='예약주문'?getOrders().filter(_isReserveOrder).sort(function(a,b){return (a.reserveDate||'').localeCompare(b.reserveDate||'');})
+    :orderFilter==='할인주문'?todayOrders.filter(_isDiscountOrder)
     :todayOrders.filter(function(o){return o.status===orderFilter;});
   var el=document.getElementById('orderList');
   if(!filtered.length){
@@ -4097,7 +4109,7 @@ function renderOrdersList(today,todayOrders){
     var summary=(order.items[0]?menuDisplayName(order.items[0].name,order.items[0].cat||_itemCat(order.items[0].name)):'')+(order.items.length>1?' 외 '+(order.items.length-1)+'건':'');
     var row=document.createElement('div');
     row.className='order-li '+order.status+(isNewAddReq?' addreq-new':'');
-    var statusLabel=(_isReserveOrder(order)?'예약주문 / ':'')+statusText[order.status];
+    var statusLabel=(_isReserveOrder(order)?'예약주문 / ':(_isDiscountOrder(order)?'할인주문 / ':''))+statusText[order.status];
     row.innerHTML=
       '<div class="order-li-main">'
         +'<div class="order-li-top"><span class="order-status status-'+order.status+'">'+statusLabel+'</span>'+_reserveDateBadge(order.reserveDate)+(order.isReorder?'<span style="font-size:10px;font-weight:700;background:#e0d4f7;color:#5b21b6;border-radius:999px;padding:2px 7px;">재주문</span>':'')+(isNewAddReq?'<span style="font-size:10px;font-weight:700;background:#c8ecea;color:#044f52;border-radius:999px;padding:2px 7px;">💬새요청</span>':'')+'<span class="order-li-name">'+order.name+'</span><span class="order-li-time">'+(order.phone?fmtPhone(order.phone)+' · ':'')+fmtDateTime(order.createdDate||order.date,order.time)+'</span></div>'
@@ -4149,7 +4161,7 @@ function _buildAdminOrderCard(order){
 
     var header=document.createElement('div');
     header.className='order-header';
-    var statusLabelC=(_isReserveOrder(order)?'예약주문 / ':'')+statusText[order.status];
+    var statusLabelC=(_isReserveOrder(order)?'예약주문 / ':(_isDiscountOrder(order)?'할인주문 / ':''))+statusText[order.status];
     header.innerHTML='<div><div class="order-name">👤 '+order.name+(order.phone?' · '+fmtPhone(order.phone):'')+'</div>'+
       '<div class="order-time">'+fmtDateTime(order.createdDate||order.date,order.time)+'</div></div>'+
       '<div style="display:flex;align-items:center;gap:4px;"><span style="font-size:11px;color:#888;">처리상태</span><span class="order-status '+statusClass[order.status]+'">'+statusLabelC+'</span></div>';
