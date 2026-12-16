@@ -786,7 +786,7 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
   <div class="order-reserve-top">
     <button class="order-filter-tab order-reserve-top-btn" id="reserveOrderTopBtn" data-f="예약주문" onclick="setOrderFilter('예약주문')">📅 예약주문</button>
     <button class="order-filter-tab order-reserve-top-btn order-discount-top-btn" id="discountOrderTopBtn" data-f="할인주문" onclick="setOrderFilter('할인주문')">💸 할인주문</button>
-    <button class="order-filter-tab order-reserve-top-btn order-prep-top-btn" id="prepQtyTopBtn" onclick="openPrepQty()">📋 오늘 준비 수량</button>
+    <button class="order-filter-tab order-reserve-top-btn order-prep-top-btn" id="prepQtyTopBtn" onclick="openPrepQty()">📋 오늘준비수량</button>
   </div>
   <div class="card">
     <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;">
@@ -809,7 +809,7 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
   </div>
 </div>
 
-<!-- 오늘 준비 수량 팝업 -->
+<!-- 오늘준비수량 팝업 -->
 <div class="prep-overlay" id="prepOverlay" onclick="if(event.target===this)closePrepQty()">
   <div class="prep-modal">
     <button class="prep-x" onclick="closePrepQty()" title="닫기">✕</button>
@@ -4095,7 +4095,7 @@ function renderOrdersList(today,todayOrders){
   if(_rsvTop)_rsvTop.classList.toggle('active',orderFilter==='예약주문');
   var _dcTop=document.getElementById('discountOrderTopBtn');
   if(_dcTop)_dcTop.classList.toggle('active',orderFilter==='할인주문');
-  // data-f가 있는 필터 버튼에만 연결 — '오늘 준비 수량'처럼 같은 모양의 다른 버튼 클릭을 덮어쓰지 않도록
+  // data-f가 있는 필터 버튼에만 연결 — '오늘준비수량'처럼 같은 모양의 다른 버튼 클릭을 덮어쓰지 않도록
   document.querySelectorAll('.order-filter-tab[data-f]').forEach(function(btn){
     btn.onclick=function(){setOrderFilter(this.getAttribute('data-f'));};
   });
@@ -4300,12 +4300,12 @@ function setOrderFilter(f){
   if((f==='예약주문'||f==='할인주문')&&orderFilter===f)f='all';
   orderFilter=f;renderOrders();
 }
-// ── 오늘 준비 수량 — 선택한 날짜(workDate)의 주문을 메뉴별로 합산
+// ── 오늘준비수량 — 선택한 날짜(workDate)의 주문을 메뉴별로 합산
 //    대상: 일반 주문(date=그날, 예약 아님) + 예약주문(reserveDate=그날). 취소 제외, 대기중(미입금)은 따로 표시.
 function openPrepQty(){
   var day=workDate||toISO(new Date());
   var _wd=['일','월','화','수','목','금','토'][new Date(day+'T00:00:00').getDay()];
-  document.getElementById('prepTitle').textContent='📋 '+_fmtMD(day)+'('+_wd+')'+(day===toISO(new Date())?' 오늘':'')+' 준비 수량';
+  document.getElementById('prepTitle').textContent='📋 '+_fmtMD(day)+'('+_wd+')'+(day===toISO(new Date())?' 오늘':'')+' 준비수량';
   document.getElementById('prepBody').innerHTML='<div style="text-align:center;padding:30px;color:#aaa;font-size:13px;">불러오는 중...</div>';
   document.getElementById('prepOverlay').classList.add('open');
   Promise.all([
