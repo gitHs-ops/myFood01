@@ -4092,7 +4092,8 @@ function renderOrdersList(today,todayOrders){
   if(_rsvTop)_rsvTop.classList.toggle('active',orderFilter==='예약주문');
   var _dcTop=document.getElementById('discountOrderTopBtn');
   if(_dcTop)_dcTop.classList.toggle('active',orderFilter==='할인주문');
-  document.querySelectorAll('.order-filter-tab').forEach(function(btn){
+  // data-f가 있는 필터 버튼에만 연결 — '오늘 준비 수량'처럼 같은 모양의 다른 버튼 클릭을 덮어쓰지 않도록
+  document.querySelectorAll('.order-filter-tab[data-f]').forEach(function(btn){
     btn.onclick=function(){setOrderFilter(this.getAttribute('data-f'));};
   });
 
