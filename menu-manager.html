@@ -108,6 +108,10 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
 .dc-btn{background:none;border:1.5px solid #f3c6cf;color:#d6336c;border-radius:8px;font-size:13px;cursor:pointer;padding:2px 6px;flex-shrink:0;font-family:inherit;line-height:1.2;}
 .dc-btn:disabled{opacity:.3;cursor:not-allowed;}
 .dc-btn.in{background:#d6336c;color:#fff;border-color:#d6336c;}
+/* 💸 버튼 자체 툴팁 — 브라우저 기본 title 툴팁은 1초가량 늦게 떠서 바로 뜨게 직접 그림 */
+.dc-btn{position:relative;}
+.dc-btn[data-tip]::after{content:attr(data-tip);position:absolute;right:0;top:calc(100% + 6px);background:#333;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;padding:5px 9px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.2);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .1s .1s;z-index:50;}
+.dc-btn[data-tip]:hover::after,.dc-btn[data-tip]:focus-visible::after{opacity:1;visibility:visible;}
 .menu-item input.dc-price,.dc-price{width:64px;height:30px;min-height:0;border:1.5px solid #d6336c;border-radius:6px;padding:0 6px;margin:0;font-family:inherit;font-size:13px;font-weight:700;color:#d6336c;box-sizing:border-box;flex-shrink:0;background:#fff8fa;}
 .dc-price::placeholder{color:#e89ab3;font-weight:400;font-size:11px;}
 .dc-price.empty{background:#fff0f3;}
@@ -2078,7 +2082,7 @@ function renderMenuList(){
       '<div class="name"><span class="name-edit" onclick="openMenuEditPopup('+m.id+')">'+menuDisplayName(m.name,m.cat)+chEl+' <span class="edit-pen">✏️</span></span></div>'+
       '<div class="price-wrap"><span class="price-display" id="pd_'+m.id+'" onclick="startEditPrice('+m.id+')">'+(m.price||0).toLocaleString()+'천원</span><input class="price-input" id="pi_'+m.id+'" type="number" min="1" value="'+(m.price||0)+'" onblur="commitPrice('+m.id+')" onkeydown="if(event.key===\'Enter\')commitPrice('+m.id+');if(event.key===\'Escape\')cancelPrice('+m.id+');"></div>'+
       '<div class="qty-ctrl"><button class="qty-btn" onclick="changeStock('+m.id+',-1)">-</button><span class="qty">'+(m.stock||0)+'</span><button class="qty-btn" onclick="changeStock('+m.id+',1)">+</button></div>'+
-      '<button class="dc-btn'+(_discountHas(m)?' in':'')+'" title="'+(_discountHas(m)?'내일 할인 메뉴에서 빼기':'내일 할인 메뉴로 담기')+'" onclick="toggleDiscount('+m.id+')"'+((Number(m.stock)||0)<=0&&!_discountHas(m)?' disabled':'')+'>💸</button>'+
+      '<button class="dc-btn'+(_discountHas(m)?' in':'')+'" data-tip="'+(_discountHas(m)?'내일 할인 메뉴에서 빼기':'내일 할인 메뉴로 담기')+'" aria-label="'+(_discountHas(m)?'내일 할인 메뉴에서 빼기':'내일 할인 메뉴로 담기')+'" onclick="toggleDiscount('+m.id+')"'+((Number(m.stock)||0)<=0&&!_discountHas(m)?' disabled':'')+'>💸</button>'+
       (function(){var d=_discountFind(m);return d?'<input class="dc-price'+(d.salePrice==null?' empty':'')+'" id="dcp_'+m.id+'" type="number" step="0.5" min="0.5" placeholder="할인가" title="내일 할인가(천원)" value="'+(d.salePrice==null?'':d.salePrice)+'" oninput="_discountSetPrice('+m.id+',this.value)">':'';})()+
       '<button class="del-btn" onclick="deleteMenu('+m.id+')">&#10005;</button>'+
     '</div>';
