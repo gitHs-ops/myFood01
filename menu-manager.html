@@ -405,6 +405,12 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
 .order-filter-tab.order-reserve-top-btn{padding:7px 18px;font-size:13px;font-weight:700;background:#ede7f6;color:#6a1b9a;border-color:#d1c4e9;}
 .order-filter-tab.order-reserve-top-btn.active{background:#6a1b9a;color:#fff;border-color:#6a1b9a;}
 .order-filter-tab.order-reserve-top-btn.active::after{content:'✕';margin-left:8px;font-size:12px;opacity:.85;}
+/* 휴대폰: 예약주문·할인주문·오늘준비수량 세 버튼을 한 줄에 */
+@media (max-width:600px){
+  .order-reserve-top{gap:5px;flex-wrap:nowrap;}
+  .order-filter-tab.order-reserve-top-btn{padding:6px 9px;font-size:12px;white-space:nowrap;letter-spacing:-.3px;min-width:0;}
+  .order-filter-tab.order-reserve-top-btn.active::after{margin-left:4px;font-size:10px;}
+}
 /* ── 예약된 메뉴 목록 내보내기(PDF 저장·텍스트 저장·인쇄하기) ── */
 .rsv-export-bar{display:flex;gap:8px;margin-top:14px;}
 .rsv-export-btn{flex:1 1 0;min-width:0;padding:9px 4px;font-size:13px;line-height:1.25;color:#fff;word-break:keep-all;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;}
