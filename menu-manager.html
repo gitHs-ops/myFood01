@@ -2078,7 +2078,7 @@ function renderMenuList(){
       '<div class="name"><span class="name-edit" onclick="openMenuEditPopup('+m.id+')">'+menuDisplayName(m.name,m.cat)+chEl+' <span class="edit-pen">✏️</span></span></div>'+
       '<div class="price-wrap"><span class="price-display" id="pd_'+m.id+'" onclick="startEditPrice('+m.id+')">'+(m.price||0).toLocaleString()+'천원</span><input class="price-input" id="pi_'+m.id+'" type="number" min="1" value="'+(m.price||0)+'" onblur="commitPrice('+m.id+')" onkeydown="if(event.key===\'Enter\')commitPrice('+m.id+');if(event.key===\'Escape\')cancelPrice('+m.id+');"></div>'+
       '<div class="qty-ctrl"><button class="qty-btn" onclick="changeStock('+m.id+',-1)">-</button><span class="qty">'+(m.stock||0)+'</span><button class="qty-btn" onclick="changeStock('+m.id+',1)">+</button></div>'+
-      '<button class="dc-btn'+(_discountHas(m)?' in':'')+'" title="내일 할인 메뉴로 담기/빼기" onclick="toggleDiscount('+m.id+')"'+((Number(m.stock)||0)<=0&&!_discountHas(m)?' disabled':'')+'>💸</button>'+
+      '<button class="dc-btn'+(_discountHas(m)?' in':'')+'" title="'+(_discountHas(m)?'내일 할인 메뉴에서 빼기':'내일 할인 메뉴로 담기')+'" onclick="toggleDiscount('+m.id+')"'+((Number(m.stock)||0)<=0&&!_discountHas(m)?' disabled':'')+'>💸</button>'+
       (function(){var d=_discountFind(m);return d?'<input class="dc-price'+(d.salePrice==null?' empty':'')+'" id="dcp_'+m.id+'" type="number" step="0.5" min="0.5" placeholder="할인가" title="내일 할인가(천원)" value="'+(d.salePrice==null?'':d.salePrice)+'" oninput="_discountSetPrice('+m.id+',this.value)">':'';})()+
       '<button class="del-btn" onclick="deleteMenu('+m.id+')">&#10005;</button>'+
     '</div>';
