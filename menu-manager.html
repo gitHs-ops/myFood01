@@ -824,7 +824,7 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
     <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
       <span>📊 주문 통계</span>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <button onclick="statsToday()" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">오늘</button>
+        <button onclick="statsToday()" title="상단에서 지정한 날짜 하루로 조회" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">오늘</button>
         <input type="date" id="statsFrom" style="border:1px solid #ddd;border-radius:8px;padding:5px 7px;font-family:inherit;font-size:12px;">
         <span style="color:#999;font-size:12px;">~</span>
         <input type="date" id="statsTo" style="border:1px solid #ddd;border-radius:8px;padding:5px 7px;font-family:inherit;font-size:12px;">
@@ -1600,6 +1600,7 @@ function selectDate(iso){
   document.getElementById('dateDisplayBtn').textContent=fmtDate(iso);
   loadMenus(iso);filterCat='전체';renderAll();renderHistory();renderOrders();
   if(_histSubTab==='reserved')loadReservedOrders();
+  if(document.getElementById('page-stats').classList.contains('active'))statsToday();   // 통계 화면에서 상단 날짜를 바꾸면 그 날짜 하루로 다시 조회
   _startMenuSSE(iso);
   document.getElementById('calOverlay').classList.remove('open');
 }
@@ -4756,14 +4757,14 @@ function startOrderPolling(){startSSE();}
 var _statsSubTab='daily';
 var _statsData=null;
 function _statsDefaultRange(){
-  // 기본 조회 기간: 최근 7일(오늘 포함)
-  var to=toISO(new Date());
-  var fromD=new Date(); fromD.setDate(fromD.getDate()-6);
+  // 기본 조회 기간: 상단 지정 날짜(작업일)까지 최근 7일
+  var to=workDate||toISO(new Date());
+  var fromD=new Date(to+'T00:00:00'); fromD.setDate(fromD.getDate()-6);
   return {from:toISO(fromD),to:to};
 }
-// '오늘' 버튼 — 기간을 오늘 하루로 맞추고 바로 조회
+// '오늘' 버튼 — 기간을 상단에서 지정한 날짜(작업일) 하루로 맞추고 바로 조회
 function statsToday(){
-  var t=toISO(new Date());
+  var t=workDate||toISO(new Date());
   document.getElementById('statsFrom').value=t;
   document.getElementById('statsTo').value=t;
   loadStats();
