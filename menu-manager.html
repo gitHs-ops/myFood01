@@ -822,7 +822,8 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
   <div class="card">
     <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
       <span>📊 주문 통계</span>
-      <div style="display:flex;align-items:center;gap:6px;">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <button onclick="statsToday()" style="background:#fff;color:#086266;border:1.5px solid #086266;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">오늘</button>
         <input type="date" id="statsFrom" style="border:1px solid #ddd;border-radius:8px;padding:5px 7px;font-family:inherit;font-size:12px;">
         <span style="color:#999;font-size:12px;">~</span>
         <input type="date" id="statsTo" style="border:1px solid #ddd;border-radius:8px;padding:5px 7px;font-family:inherit;font-size:12px;">
@@ -4755,6 +4756,19 @@ function _statsDefaultRange(){
   var fromD=new Date(); fromD.setDate(fromD.getDate()-6);
   return {from:toISO(fromD),to:to};
 }
+// '오늘' 버튼 — 기간을 오늘 하루로 맞추고 바로 조회
+function statsToday(){
+  var t=toISO(new Date());
+  document.getElementById('statsFrom').value=t;
+  document.getElementById('statsTo').value=t;
+  loadStats();
+}
+// 표 맨 위 합계 줄
+function _statsTotalRow(cols,label,cnt,revenue){
+  return '<tr style="background:#e8f5f4;color:#086266;font-weight:800;font-size:13px;border-bottom:2px solid #b9dedb;">'
+    +(cols===4?'<td style="padding:8px 4px;"></td>':'')
+    +'<td style="padding:8px 4px;">'+label+'</td><td style="padding:8px 4px;text-align:right;">'+cnt+'</td><td style="padding:8px 4px;text-align:right;">'+revenue.toLocaleString()+'천원</td></tr>';
+}
 function loadStats(){
   var from=document.getElementById('statsFrom').value;
   var to=document.getElementById('statsTo').value;
@@ -4824,7 +4838,7 @@ function renderDailyTable(daily){
   }).join('');
   return '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:10px;">'+
     '<thead><tr style="color:#888;text-align:left;border-bottom:1px solid #eee;"><th style="padding:6px 4px;">날짜</th><th style="padding:6px 4px;text-align:right;">주문</th><th style="padding:6px 4px;text-align:right;">매출</th></tr></thead>'+
-    '<tbody>'+rows+'</tbody></table>';
+    '<tbody>'+_statsTotalRow(3,'합계',daily.reduce(function(a,d){return a+(d.count||0);},0).toLocaleString()+'건',daily.reduce(function(a,d){return a+(d.revenue||0);},0))+rows+'</tbody></table>';
 }
 function renderMenuTable(byMenu){
   if(!byMenu.length)return '<div style="padding:20px;text-align:center;color:#999;font-size:13px;">데이터가 없어요.</div>';
@@ -4834,7 +4848,7 @@ function renderMenuTable(byMenu){
   return '<div style="font-size:11px;color:#999;margin-bottom:4px;">판매량(개) 많은 순 · 메뉴별 매출은 배송비 제외</div>'+
     '<table style="width:100%;border-collapse:collapse;font-size:12px;">'+
     '<thead><tr style="color:#888;text-align:left;border-bottom:1px solid #eee;"><th style="padding:6px 4px;">#</th><th style="padding:6px 4px;">메뉴</th><th style="padding:6px 4px;text-align:right;">판매량</th><th style="padding:6px 4px;text-align:right;">매출(천원)</th></tr></thead>'+
-    '<tbody>'+rows+'</tbody></table>';
+    '<tbody>'+_statsTotalRow(4,'합계 ('+byMenu.length+'가지)',byMenu.reduce(function(a,m){return a+(m.qty||0);},0).toLocaleString()+'개',byMenu.reduce(function(a,m){return a+(m.revenue||0);},0))+rows+'</tbody></table>';
 }
 
 /* ════ 설정 ════ */
