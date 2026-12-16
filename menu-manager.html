@@ -404,6 +404,7 @@ select{width:100%;padding:9px 10px;border:1.5px solid #cde8e7;border-radius:10px
 .order-filter-tab.order-discount-top-btn.active{background:#d6336c;color:#fff;border-color:#d6336c;}
 .order-filter-tab.order-reserve-top-btn{padding:7px 18px;font-size:13px;font-weight:700;background:#ede7f6;color:#6a1b9a;border-color:#d1c4e9;}
 .order-filter-tab.order-reserve-top-btn.active{background:#6a1b9a;color:#fff;border-color:#6a1b9a;}
+.order-filter-tab.order-reserve-top-btn.active::after{content:'✕';margin-left:8px;font-size:12px;opacity:.85;}
 /* ── 예약된 메뉴 목록 내보내기(PDF 저장·텍스트 저장·인쇄하기) ── */
 .rsv-export-bar{display:flex;gap:8px;margin-top:14px;}
 .rsv-export-btn{flex:1 1 0;min-width:0;padding:9px 4px;font-size:13px;line-height:1.25;color:#fff;word-break:keep-all;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;}
@@ -4293,7 +4294,11 @@ function _buildAdminOrderCard(order){
     return card;
 }
 
-function setOrderFilter(f){orderFilter=f;renderOrders();}
+// 예약주문·할인주문(카드 위 별도 버튼)은 켜진 상태에서 다시 누르면 해제 → 작업일 전체 주문으로 돌아간다
+function setOrderFilter(f){
+  if((f==='예약주문'||f==='할인주문')&&orderFilter===f)f='all';
+  orderFilter=f;renderOrders();
+}
 // ── 오늘 준비 수량 — 선택한 날짜(workDate)의 주문을 메뉴별로 합산
 //    대상: 일반 주문(date=그날, 예약 아님) + 예약주문(reserveDate=그날). 취소 제외, 대기중(미입금)은 따로 표시.
 function openPrepQty(){
