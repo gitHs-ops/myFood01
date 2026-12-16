@@ -1493,6 +1493,8 @@ function onMenuNameKey(e){
 }
 
 function toISO(d){var kst=new Date(d.getTime()+9*60*60*1000);return kst.getUTCFullYear()+'-'+String(kst.getUTCMonth()+1).padStart(2,'0')+'-'+String(kst.getUTCDate()).padStart(2,'0');}
+// 상단 날짜 버튼 전용 짧은 형식 — '2026/12/17 목' (휴대폰에서도 한 줄에 들어가도록)
+function fmtDateShort(iso){var d=new Date(iso+'T00:00:00');return iso.replace(/-/g,'/')+' '+['일','월','화','수','목','금','토'][d.getDay()];}
 function fmtDate(iso){var d=new Date(iso+'T00:00:00');var s=d.toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short'});return iso===toISO(new Date())?s+' (오늘)':s;}
 // 목록 내용을 비교하기 위한 서명 — id(클라 합성값)는 빼고 실제 내용만 비교
 function _menuListSignature(list){
@@ -1603,7 +1605,7 @@ function selectDate(iso){
   _editingPrice=false;   // 가격 편집 중 다른 날짜로 넘어가면 폴링이 영영 안 멈춰있지 않도록 리셋
   workDate=iso;
   _discountDraft=[];loadDiscountMenu();   // 할인 게시일(작업일+1)이 바뀌므로 담아둔 목록은 새로 시작
-  document.getElementById('dateDisplayBtn').textContent=fmtDate(iso);
+  document.getElementById('dateDisplayBtn').textContent=fmtDateShort(iso);
   loadMenus(iso);filterCat='전체';renderAll();renderHistory();renderOrders();
   if(_histSubTab==='reserved')loadReservedOrders();
   if(document.getElementById('page-stats').classList.contains('active'))statsToday();   // 통계 화면에서 상단 날짜를 바꾸면 그 날짜 하루로 다시 조회
@@ -3829,8 +3831,8 @@ function switchPage(name){
     var idx=tabs.indexOf(name);
     if(idx>=0)document.querySelectorAll('.nav-tab')[idx].classList.add('active');
     var dateBtn=document.getElementById('dateDisplayBtn');
-    if(name==='orders'){dateBtn.textContent=fmtDate(workDate);dateBtn.style.opacity='';}
-    else{dateBtn.textContent=fmtDate(workDate);dateBtn.style.opacity='';}
+    if(name==='orders'){dateBtn.textContent=fmtDateShort(workDate);dateBtn.style.opacity='';}
+    else{dateBtn.textContent=fmtDateShort(workDate);dateBtn.style.opacity='';}
     if(name==='manage'){
       _clearAddForm();
       filterCat='전체';  // 오늘의 메뉴 진입 시 카테고리 항상 '전체'
@@ -5337,7 +5339,7 @@ window.onload=function(){
   _watchMenuListInteraction();
   // 카톡창은 항상 편집모드. 사용자가 직접 입력하면 자동 갱신이 덮어쓰지 않도록 보호.
   (function(){var _kt=document.getElementById('kakaoText');if(_kt)_kt.addEventListener('input',function(){_kakaoUserEdited=true;});})();
-  document.getElementById('dateDisplayBtn').textContent=fmtDate(workDate);
+  document.getElementById('dateDisplayBtn').textContent=fmtDateShort(workDate);
   renderAll();renderHistory();
   renderOrders();   // 진입 즉시 주문관리 탭 건수 배지 표시 (탭 비활성이면 배지만 갱신)
   importAllMenusFromSheet(function(){});
