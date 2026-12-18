@@ -2,12 +2,16 @@
   "name": "onban-api",
   "version": "1.0.0",
   "scripts": {
-    "start": "node server/server.js"
+    "start": "node server/server.js",
+    "migrate:mysql-to-pg": "node server/migrate_mysql_to_pg.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
     "mysql2": "^3.9.7"
   }
 }

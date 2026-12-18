@@ -1,8 +1,10 @@
 require('dotenv').config();
 const express = require('express');
 const cors    = require('cors');
-const mysql   = require('mysql2/promise');
 const path    = require('path');
+// DB: PostgreSQL (2026-10 MySQL에서 이행). mysql2 호환 어댑터 — 상세는 db.js 주석 참고
+const { pool, PG_ERR } = require('./db');
+const { SCHEMA_SQLS }  = require('./schema');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -43,17 +45,7 @@ app.get('/', (req, res) => res.redirect('/onban01.html'));
 app.use(express.static(path.join(__dirname, '..')));
 
 // ── DB 연결 풀 ──────────────────────────────────────────────
-const pool = mysql.createPool({
-  host:              process.env.MYSQLHOST     || process.env.MYSQL_HOST,
-  port:              Number(process.env.MYSQLPORT     || process.env.MYSQL_PORT) || 3306,
-  user:              process.env.MYSQLUSER     || process.env.MYSQL_USER,
-  password:          process.env.MYSQLPASSWORD || process.env.MYSQL_PASSWORD,
-  database:          process.env.MYSQLDATABASE || process.env.MYSQL_DATABASE,
-  waitForConnections: true,
-  connectionLimit:   10,
-  timezone:          '+09:00',
-  charset:           'utf8mb4'
-});
+// ./db.js 에서 생성 (DATABASE_URL 또는 PG* 환경변수)
 
 // 시스템 로그 — AI추천(토큰 비용 발생) 호출 / 주문 고객정보 / 예약주문 / 일일메뉴저장·삭제 / 마스터메뉴삭제 / 비정상 접근·주문 / 서버 에러 기록.
 // type: 'ai_recommend' | 'order_customer' | 'order_reserve' | 'daily_menu_save' | 'daily_menu_delete' | 'menu_delete' | 'abnormal_access' | 'abnormal_order' | 'error'
@@ -87,7 +79,7 @@ async function _readDiscountMenu(conn, lock) {
 }
 async function _writeDiscountMenu(conn, dm) {
   const val = JSON.stringify(dm);
-  await conn.execute('INSERT INTO settings (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v=?', ['discountMenu', val, val]);
+  await conn.execute('INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v', ['discountMenu', val]);
 }
 function _discountRemainOf(rec) { return Number(rec.remain == null ? rec.qty : rec.remain) || 0; }
 function _findDiscountRec(dm, item) { return dm.items.find(r => r.key === item.menuId || r.name === item.name); }
@@ -192,8 +184,8 @@ async function _recordNotify(obj, key) {
   try {
     const v = JSON.stringify(Object.assign({ at: new Date().toISOString() }, obj));
     await pool.execute(
-      'INSERT INTO settings (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v=?',
-      [key || 'lastNotify', v, v]
+      'INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v',
+      [key || 'lastNotify', v]
     );
   } catch(e) {}
 }
@@ -414,7 +406,8 @@ async function withDeadlockRetry(fn, retries = 2) {
   for (let i = 0; ; i++) {
     try { return await fn(); }
     catch (e) {
-      if (e.code !== 'ER_LOCK_DEADLOCK' || i >= retries) throw e;
+      // PG: 40P01 deadlock_detected / 40001 serialization_failure (MySQL 때는 ER_LOCK_DEADLOCK)
+      if ((e.code !== PG_ERR.DEADLOCK && e.code !== PG_ERR.SERIALIZATION) || i >= retries) throw e;
       await new Promise(r => setTimeout(r, 80 + Math.random() * 120));
     }
   }
@@ -448,9 +441,9 @@ app.post('/api/menu/all', requireAdmin, async (req, res) => { await withMenuWrit
           await conn.execute(
             `INSERT INTO menus (name,cat,cat_id,price,stock,child,img_url,icon,menu_desc,count,updated_at)
              VALUES (?,?,?,?,?,?,?,?,?,?,?)
-             ON DUPLICATE KEY UPDATE cat=VALUES(cat),cat_id=VALUES(cat_id),price=VALUES(price),stock=VALUES(stock),
-               child=VALUES(child),img_url=VALUES(img_url),icon=VALUES(icon),menu_desc=VALUES(menu_desc),
-               count=VALUES(count),updated_at=VALUES(updated_at)`,
+             ON CONFLICT (name, cat) DO UPDATE SET cat=EXCLUDED.cat,cat_id=EXCLUDED.cat_id,price=EXCLUDED.price,stock=EXCLUDED.stock,
+               child=EXCLUDED.child,img_url=EXCLUDED.img_url,icon=EXCLUDED.icon,menu_desc=EXCLUDED.menu_desc,
+               count=EXCLUDED.count,updated_at=EXCLUDED.updated_at`,
             [m.name, m.cat||'기타', catId, m.price||0, m.stock||0, m.child?1:0, m.imgUrl||'', m.icon||'', m.desc||'', m.count||0, m.updatedAt||0]
           );
         }
@@ -468,7 +461,7 @@ app.post('/api/menu/all', requireAdmin, async (req, res) => { await withMenuWrit
     } catch(e) {
       await conn.rollback(); conn.release();
       // 같은 이름+카테고리 조합이 이미 있으면 UNIQUE KEY 위반 — 원인을 그대로 알려준다
-      if (e.code === 'ER_DUP_ENTRY') {
+      if (e.code === PG_ERR.UNIQUE_VIOLATION) {
         return err(res, '이미 같은 이름의 메뉴가 그 카테고리에 있어요. 메뉴명을 다르게 하거나 기존 메뉴를 수정해주세요.', 409);
       }
       throw e;
@@ -547,7 +540,7 @@ app.post('/api/menu/master/delete', requireAdmin, async (req, res) => {
     const dailyParam = id || name;
     if (!force) {
       const [dates] = await pool.execute(
-        `SELECT DISTINCT DATE_FORMAT(date,'%Y-%m-%d') AS d FROM daily_menus WHERE ${dailyWhere} ORDER BY d DESC`,
+        `SELECT DISTINCT to_char(date,'YYYY-MM-DD') AS d FROM daily_menus WHERE ${dailyWhere} ORDER BY d DESC`,
         [dailyParam]
       );
       if (dates.length) {
@@ -568,7 +561,7 @@ app.post('/api/menu/master/delete', requireAdmin, async (req, res) => {
 app.get('/api/menu/all', async (req, res) => {
   try {
     const [rows] = await pool.execute(
-      'SELECT id AS menuId,name,cat,price,stock,child,img_url AS imgUrl,icon,menu_desc AS `desc`,count,updated_at AS updatedAt FROM menus ORDER BY count DESC, name'
+      'SELECT id AS "menuId",name,cat,price,stock,child,img_url AS "imgUrl",icon,menu_desc AS "desc",count,updated_at AS "updatedAt" FROM menus ORDER BY count DESC, name'
     );
     const menus = rows.map(r => ({ ...r, child: !!r.child, price: Number(r.price||0) }));
     ok(res, { menus });
@@ -583,7 +576,7 @@ app.get('/api/menu/all', async (req, res) => {
 app.get('/api/dates', async (req, res) => {
   try {
     const [rows] = await pool.execute(
-      "SELECT DISTINCT DATE_FORMAT(date,'%Y-%m-%d') AS d FROM daily_menus ORDER BY d DESC"
+      "SELECT DISTINCT to_char(date,'YYYY-MM-DD') AS d FROM daily_menus ORDER BY d DESC"
     );
     ok(res, { dates: rows.map(r => r.d) });
   } catch(e) { err(res, e.message); }
@@ -592,19 +585,21 @@ app.get('/api/dates', async (req, res) => {
 // 특정 날짜 메뉴 조회 (GET /api/menu/:date)
 app.get('/api/menu/:date', async (req, res) => {
   try {
+    // PG는 날짜 형식이 아닌 값을 DATE와 비교하면 에러(500)를 낸다 — MySQL 때처럼 '메뉴 없음'(404)으로 응답
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.date)) return err(res, `${req.params.date} 메뉴 없음`, 404);
     // 정적 속성(이름·카테고리·사진·설명)은 마스터(menus)에서 가져옴. menu_id 없는 레거시 행은 daily 값으로 폴백
     const [rows] = await pool.execute(
       // m: menu_id 링크, m2: name 링크(폴백). desc/정적속성은 둘 중 먼저 매칭되는 master값 사용.
       // menuId는 재고연산 정합성 위해 daily에 저장된 d.menu_id를 그대로 반환.
-      `SELECT d.menu_id AS menuId,
+      `SELECT d.menu_id AS "menuId",
          COALESCE(m.name,m2.name,d.name) AS name,
          COALESCE(m.cat,m2.cat,d.cat) AS cat,
          COALESCE(m.price,m2.price,d.price) AS price,
          d.stock,
          COALESCE(m.child,m2.child,d.child) AS child,
-         COALESCE(m.img_url,m2.img_url) AS imgUrl,
+         COALESCE(m.img_url,m2.img_url) AS "imgUrl",
          COALESCE(m.icon,m2.icon) AS icon,
-         COALESCE(m.menu_desc,m2.menu_desc) AS \`desc\`
+         COALESCE(m.menu_desc,m2.menu_desc) AS "desc"
        FROM daily_menus d
        LEFT JOIN menus m  ON m.id=d.menu_id
        LEFT JOIN menus m2 ON m2.id=(SELECT MIN(mm.id) FROM menus mm WHERE mm.name=d.name)
@@ -622,7 +617,7 @@ app.get('/api/menu/:date', async (req, res) => {
 app.get('/api/menu/archive/dates', async (req, res) => {
   try {
     const [rows] = await pool.execute(
-      "SELECT DISTINCT DATE_FORMAT(date,'%Y-%m-%d') AS d FROM daily_menus_archive ORDER BY d DESC"
+      "SELECT DISTINCT to_char(date,'YYYY-MM-DD') AS d FROM daily_menus_archive ORDER BY d DESC"
     );
     ok(res, { dates: rows.map(r => r.d) });
   } catch(e) { err(res, e.message); }
@@ -632,16 +627,18 @@ app.get('/api/menu/archive/dates', async (req, res) => {
 // (GET /api/menu/archive/:date)
 app.get('/api/menu/archive/:date', async (req, res) => {
   try {
+    // PG는 날짜 형식이 아닌 값을 DATE와 비교하면 에러(500)를 낸다 — MySQL 때처럼 '메뉴 없음'(404)으로 응답
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.date)) return err(res, `${req.params.date} 메뉴 없음`, 404);
     const [rows] = await pool.execute(
-      `SELECT d.menu_id AS menuId,
+      `SELECT d.menu_id AS "menuId",
          COALESCE(m.name,m2.name,d.name) AS name,
          COALESCE(m.cat,m2.cat,d.cat) AS cat,
          COALESCE(m.price,m2.price,d.price) AS price,
          d.stock,
          COALESCE(m.child,m2.child,d.child) AS child,
-         COALESCE(m.img_url,m2.img_url) AS imgUrl,
+         COALESCE(m.img_url,m2.img_url) AS "imgUrl",
          COALESCE(m.icon,m2.icon) AS icon,
-         COALESCE(m.menu_desc,m2.menu_desc) AS \`desc\`
+         COALESCE(m.menu_desc,m2.menu_desc) AS "desc"
        FROM daily_menus_archive d
        LEFT JOIN menus m  ON m.id=d.menu_id
        LEFT JOIN menus m2 ON m2.id=(SELECT MIN(mm.id) FROM menus mm WHERE mm.name=d.name)
@@ -724,8 +721,8 @@ app.post('/api/menu/daily', requireAdmin, async (req, res) => { await withMenuWr
           await conn.execute(
             `INSERT INTO menus (name,cat,cat_id,price,child,img_url,menu_desc,updated_at,count)
              VALUES (?,?,?,?,?,?,?,?,1)
-             ON DUPLICATE KEY UPDATE cat=VALUES(cat),cat_id=VALUES(cat_id),price=VALUES(price),child=VALUES(child),
-               img_url=VALUES(img_url),updated_at=VALUES(updated_at),count=count+1`,
+             ON CONFLICT (name, cat) DO UPDATE SET cat=EXCLUDED.cat,cat_id=EXCLUDED.cat_id,price=EXCLUDED.price,child=EXCLUDED.child,
+               img_url=EXCLUDED.img_url,updated_at=EXCLUDED.updated_at,count=menus.count+1`,
             [m.name, m.cat||'기타', catId, m.price||0, m.child?1:0, m.imgUrl||'', m.desc||'', m.updatedAt||Date.now()]
           );
           // 이름만으로 찾으면 같은 이름의 다른 카테고리(예: 부대찌개 메인/밀키트)에 잘못 연결된다.
@@ -778,7 +775,7 @@ app.post('/api/menu/daily', requireAdmin, async (req, res) => { await withMenuWr
       await conn.rollback(); conn.release();
       // 같은 이름+카테고리 조합이 이미 있으면 UNIQUE KEY 위반 — 원인을 그대로 알려준다
       // (편집 팝업에서 카테고리를 바꿨는데 조용히 안 먹던 문제의 실제 원인)
-      if (e.code === 'ER_DUP_ENTRY') {
+      if (e.code === PG_ERR.UNIQUE_VIOLATION) {
         return err(res, '이미 같은 이름의 메뉴가 그 카테고리에 있어요. 메뉴명을 다르게 하거나 기존 메뉴를 수정해주세요.', 409);
       }
       throw e;
@@ -802,7 +799,7 @@ app.get('/api/orders', async (req, res) => {
     let sql = 'SELECT * FROM orders WHERE 1=1';
     const params = [];
     if (createdOn) {
-      sql += " AND status='confirmed' AND reserve_date IS NOT NULL AND DATE(created_at)=?";
+      sql += " AND status='confirmed' AND reserve_date IS NOT NULL AND created_at::date=?";
       params.push(createdOn);
     } else if (reservedForDevice && deviceId) {
       // 고객 주문내역용 — 예약일자로 date가 미래로 바뀐 주문도 기기 기준으로 조회
@@ -816,7 +813,7 @@ app.get('/api/orders', async (req, res) => {
       if (reserved) {
         sql += " AND reserve_date IS NOT NULL AND status<>'cancelled'";
         if (reservedFrom) { sql += ' AND reserve_date >= ?'; params.push(reservedFrom); }
-        else               { sql += ' AND reserve_date >= CURDATE()'; }
+        else               { sql += ' AND reserve_date >= CURRENT_DATE'; }
       }
     }
     sql += reserved ? ' ORDER BY reserve_date ASC, created_at DESC' : ' ORDER BY created_at DESC';
@@ -848,7 +845,7 @@ app.get('/api/orders/pending-summary', requireAdmin, async (req, res) => {
     if (!today) return err(res, 'today 필요', 400);
     // 예약주문은 예약일이 아직 안 지났으면 정상 대기 상태이므로 제외
     const [rows] = await pool.execute(
-      `SELECT DATE_FORMAT(date,'%Y-%m-%d') AS d, COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amount
+      `SELECT to_char(date,'YYYY-MM-DD') AS d, COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amount
          FROM orders
         WHERE status='pending' AND date < ?
           AND (reserve_date IS NULL OR reserve_date < ?)
@@ -960,12 +957,14 @@ app.post('/api/orders', async (req, res) => {
     try {
       if (!isReserve) {
         // 재고 확인 (FOR UPDATE — 동시 주문 직렬화)
+        // menu_id::text 비교: 주문 항목의 menuId는 'evt-1'·'EVENT' 같은 문자열일 수 있다. MySQL은 INT와 문자열을
+        // 비교하면 그냥 불일치로 끝났지만 PG는 형변환 에러를 내므로, 주문 경로에서는 문자열로 비교한다.
         const soldOut = [];
         for (const item of items) {
           if (_isDiscountItem(item)) continue;   // 할인 항목은 아래에서 discountMenu로 따로 검증
           const byId = item.menuId != null;
           const [rows] = await conn.execute(
-            byId ? 'SELECT stock FROM daily_menus WHERE date=? AND menu_id=? FOR UPDATE'
+            byId ? 'SELECT stock FROM daily_menus WHERE date=? AND menu_id::text=? FOR UPDATE'
                  : 'SELECT stock FROM daily_menus WHERE date=? AND name=? FOR UPDATE',
             [date, byId ? item.menuId : item.name]
           );
@@ -981,7 +980,7 @@ app.post('/api/orders', async (req, res) => {
           if (_isDiscountItem(item)) continue;
           const byId = item.menuId != null;
           await conn.execute(
-            byId ? 'UPDATE daily_menus SET stock = stock - ? WHERE date=? AND menu_id=?'
+            byId ? 'UPDATE daily_menus SET stock = stock - ? WHERE date=? AND menu_id::text=?'
                  : 'UPDATE daily_menus SET stock = stock - ? WHERE date=? AND name=?',
             [item.qty || 1, date, byId ? item.menuId : item.name]
           );
@@ -1022,10 +1021,10 @@ app.post('/api/orders', async (req, res) => {
         let dbPrice = null;
         if (item.menuId != null) {
           const [dr] = await conn.execute(
-            'SELECT price FROM daily_menus WHERE date=? AND menu_id=? LIMIT 1', [date, item.menuId]);
+            'SELECT price FROM daily_menus WHERE date=? AND menu_id::text=? LIMIT 1', [date, item.menuId]);
           if (dr.length) dbPrice = Number(dr[0].price);
           if (dbPrice === null) {
-            const [mr] = await conn.execute('SELECT price FROM menus WHERE id=? LIMIT 1', [item.menuId]);
+            const [mr] = await conn.execute('SELECT price FROM menus WHERE id::text=? LIMIT 1', [item.menuId]);
             if (mr.length) dbPrice = Number(mr[0].price);
           }
         }
@@ -1062,7 +1061,7 @@ app.post('/api/orders', async (req, res) => {
         [
           order.id, rowDate, order.time||'',
           order.name||'', order.phone||'', order.addr||'', order.memo||'',
-          JSON.stringify(items), serverTotal,
+          JSON.stringify(items), Math.round(serverTotal),   // orders.total은 INT — MySQL은 3.5를 4로 조용히 반올림했고 PG는 에러를 낸다. 같은 동작 유지
           initStatus, order.isReorder?1:0,
           order.additionalRequest||'', order.deviceId||null,
           order.reserveDate||null
@@ -1132,7 +1131,7 @@ app.put('/api/orders/:id/status', async (req, res) => {
           if (_isDiscountItem(item)) continue;
           const byId = item.menuId != null;
           await conn.execute(
-            byId ? 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND menu_id=?'
+            byId ? 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND menu_id::text=?'
                  : 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND name=?',
             [item.qty || 1, orderDate, byId ? item.menuId : item.name]
           );
@@ -1145,7 +1144,7 @@ app.put('/api/orders/:id/status', async (req, res) => {
           if (_isDiscountItem(item)) continue;
           const byId = item.menuId != null;
           await conn.execute(
-            byId ? 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND menu_id=?'
+            byId ? 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND menu_id::text=?'
                  : 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND name=?',
             [item.qty || 1, orderDate, byId ? item.menuId : item.name]
           );
@@ -1203,7 +1202,7 @@ app.put('/api/orders/:id/items', async (req, res) => {
           if (delta <= 0) continue;
           const byId = item.menuId != null;
           const [stockRows] = await conn.execute(
-            byId ? 'SELECT stock FROM daily_menus WHERE date=? AND menu_id=? FOR UPDATE'
+            byId ? 'SELECT stock FROM daily_menus WHERE date=? AND menu_id::text=? FOR UPDATE'
                  : 'SELECT stock FROM daily_menus WHERE date=? AND name=? FOR UPDATE',
             [orderDate, byId ? item.menuId : item.name]
           );
@@ -1218,7 +1217,7 @@ app.put('/api/orders/:id/items', async (req, res) => {
           if (delta === 0) continue;
           const byId = item.menuId != null;
           await conn.execute(
-            byId ? 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND menu_id=?'
+            byId ? 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND menu_id::text=?'
                  : 'UPDATE daily_menus SET stock = GREATEST(stock - ?, 0) WHERE date=? AND name=?',
             [delta, orderDate, byId ? item.menuId : item.name]
           );
@@ -1229,7 +1228,7 @@ app.put('/api/orders/:id/items', async (req, res) => {
           const stillExists = items.some(i => byId ? i.menuId === oldItem.menuId : i.name === oldItem.name);
           if (stillExists) continue;
           await conn.execute(
-            byId ? 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND menu_id=?'
+            byId ? 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND menu_id::text=?'
                  : 'UPDATE daily_menus SET stock = stock + ? WHERE date=? AND name=?',
             [oldItem.qty || 1, orderDate, byId ? oldItem.menuId : oldItem.name]
           );
@@ -1262,7 +1261,7 @@ app.put('/api/orders/:id/items', async (req, res) => {
       if (finalMemo !== prevMemo) changeLines.push(`배송방법 ${prevMemo||'(없음)'}→${finalMemo||'(없음)'}`);
       if (total !== prevTotal)    changeLines.push(`합계 ${prevTotal}→${total}천원`);
 
-      await conn.execute('UPDATE orders SET items=?, total=?, memo=? WHERE id=?', [JSON.stringify(items), total, finalMemo, req.params.id]);
+      await conn.execute('UPDATE orders SET items=?, total=?, memo=? WHERE id=?', [JSON.stringify(items), Math.round(total), finalMemo, req.params.id]);   // INT 컬럼 — 위 주문 저장과 같은 반올림
       await conn.commit(); conn.release();
       broadcast('order_items', { orderId: req.params.id, date: orderDate });
       ok(res, { total });
@@ -1430,14 +1429,14 @@ app.post('/api/customers-master', async (req, res) => {
     // PUT(주소록 수정)·DELETE는 소유권 체크 유지.
     // 빈 값은 기존 값 유지 (addr 없이도 저장 허용 — 기존 addr 보존)
     await pool.execute(
-      `INSERT INTO customers_master (name,phone,addr1,addr2,addr3,memo,device_id) VALUES (?,?,?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE
-         name=IF(VALUES(name)!='',VALUES(name),name),
-         addr1=IF(VALUES(addr1)!='',VALUES(addr1),addr1),
-         addr2=COALESCE(VALUES(addr2),addr2),
-         addr3=COALESCE(VALUES(addr3),addr3),
-         memo=IF(VALUES(memo)!='',VALUES(memo),memo),
-         device_id=COALESCE(VALUES(device_id),device_id)`,
+      `INSERT INTO customers_master AS c (name,phone,addr1,addr2,addr3,memo,device_id) VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT (phone) DO UPDATE SET
+         name=COALESCE(NULLIF(EXCLUDED.name,''),c.name),
+         addr1=COALESCE(NULLIF(EXCLUDED.addr1,''),c.addr1),
+         addr2=COALESCE(EXCLUDED.addr2,c.addr2),
+         addr3=COALESCE(EXCLUDED.addr3,c.addr3),
+         memo=COALESCE(NULLIF(EXCLUDED.memo,''),c.memo),
+         device_id=COALESCE(EXCLUDED.device_id,c.device_id)`,
       [name||'', phone, addr1||'', addr2||null, addr3||null, memo||'', device_id||null]
     );
     ok(res);
@@ -1506,18 +1505,21 @@ app.post('/api/settings', requireAdmin, async (req, res) => {
     const conn = await pool.getConnection();
     await conn.beginTransaction();
     let blockedCategories = [];
-    for (const [k, v] of Object.entries(data)) {
-      // 카테고리는 id 기반 전용 로직으로 — 일반 키-값 저장(JSON 통째로 덮어쓰기)을 타면
-      // 이름 변경이 기존 메뉴에 전파되지 않아 옛 이름이 계속 남는 문제가 재발한다.
-      if (k === 'categories') { blockedCategories = await _saveCategories(conn, v); continue; }
-      const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
-      await conn.execute(
-        'INSERT INTO settings (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v=?',
-        [k, val, val]
-      );
-    }
-    await conn.commit();
-    conn.release();
+    // MySQL 때는 실패 시 rollback 없이 빠져나갔다 — PG는 실패한 트랜잭션이 aborted 상태로 남으므로 반드시 정리
+    try {
+      for (const [k, v] of Object.entries(data)) {
+        // 카테고리는 id 기반 전용 로직으로 — 일반 키-값 저장(JSON 통째로 덮어쓰기)을 타면
+        // 이름 변경이 기존 메뉴에 전파되지 않아 옛 이름이 계속 남는 문제가 재발한다.
+        if (k === 'categories') { blockedCategories = await _saveCategories(conn, v); continue; }
+        const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
+        await conn.execute(
+          'INSERT INTO settings (k,v) VALUES (?,?) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v',
+          [k, val]
+        );
+      }
+      await conn.commit();
+      conn.release();
+    } catch (e) { await conn.rollback(); conn.release(); throw e; }
     ok(res, blockedCategories.length ? { blockedCategories } : {});
   } catch(e) { err(res, e.message); }
 });
@@ -1869,7 +1871,7 @@ function _cleanIngredientItem(it) {
 app.get('/api/ingredients', requireAdmin, async (req, res) => {
   try {
     const [rows] = await pool.execute(
-      "SELECT id, DATE_FORMAT(date,'%Y-%m-%d') AS d, name, qty, amount FROM ingredient_purchases ORDER BY date, id"
+      "SELECT id, to_char(date,'YYYY-MM-DD') AS d, name, qty, amount FROM ingredient_purchases ORDER BY date, id"
     );
     ok(res, { items: rows.map(r => ({ id: r.id, date: r.d, name: r.name, qty: r.qty || '', amount: Number(r.amount) || 0 })) });
   } catch (e) { err(res, e.message); }
@@ -2010,7 +2012,7 @@ function _bundleItems(v) {
 app.get('/api/recommend/bundles', requireAdmin, async (req, res) => {
   try {
     const [rows] = await pool.execute(
-      "SELECT DATE_FORMAT(date,'%Y-%m-%d') AS d, items FROM ai_menu_bundles ORDER BY date DESC"
+      "SELECT to_char(date,'YYYY-MM-DD') AS d, items FROM ai_menu_bundles ORDER BY date DESC"
     );
     ok(res, { bundles: rows.map(r => ({ date: r.d, count: _bundleItems(r.items).length })) });
   } catch (e) { err(res, e.message); }
@@ -2028,7 +2030,7 @@ app.get('/api/recommend/bundles/:date', requireAdmin, async (req, res) => {
     const names = [...new Set(items.map(it => it.name))];
     const [masters] = names.length
       ? await pool.execute(
-          `SELECT id, name, cat, price, child, img_url AS imgUrl, icon, menu_desc AS \`desc\`
+          `SELECT id, name, cat, price, child, img_url AS "imgUrl", icon, menu_desc AS "desc"
            FROM menus WHERE name IN (${names.map(() => '?').join(',')}) ORDER BY id`, names)
       : [[]];
     const menus = items.map(it => {
@@ -2057,7 +2059,7 @@ app.put('/api/recommend/bundles/:date', requireAdmin, async (req, res) => {
     const [prev] = await pool.execute('SELECT id FROM ai_menu_bundles WHERE date=?', [date]);
     await pool.execute(
       `INSERT INTO ai_menu_bundles (date, items, note) VALUES (?,?,?)
-       ON DUPLICATE KEY UPDATE items=VALUES(items), note=VALUES(note), created_at=NOW()`,
+       ON CONFLICT (date) DO UPDATE SET items=EXCLUDED.items, note=EXCLUDED.note, created_at=(now() AT TIME ZONE 'UTC')`,
       [date, JSON.stringify(items), note]
     );
     ok(res, { date, count: items.length, replaced: prev.length > 0 });
@@ -2221,161 +2223,12 @@ app.get('/api/system-log/token-usage', requireAdmin, async (req, res) => {
 
 // ── 서버 시작 ────────────────────────────────────────────────
 async function initDB() {
-  const sqls = [
-    `CREATE TABLE IF NOT EXISTS daily_menus (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      date DATE NOT NULL,
-      menu_id INT,
-      name VARCHAR(200) NOT NULL,
-      cat VARCHAR(50) DEFAULT '기타',
-      price DECIMAL(6,1) DEFAULT 0,
-      stock INT DEFAULT 0,
-      child TINYINT(1) DEFAULT 0,
-      INDEX idx_date (date),
-      INDEX idx_menu (menu_id)
-    )`,
-    // 메뉴창고(날짜별 이력) — daily_menus와 별개 보관. 일일메뉴 페이지에서 삭제해도 여기는 안 지워짐.
-    // 저장할 때마다 최신 스냅샷으로 갱신되고, 메뉴창고 자체의 '선택항목 삭제하기'에서만 진짜로 지운다.
-    `CREATE TABLE IF NOT EXISTS daily_menus_archive (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      date DATE NOT NULL,
-      menu_id INT,
-      name VARCHAR(200) NOT NULL,
-      cat VARCHAR(50) DEFAULT '기타',
-      cat_id INT NULL,
-      price DECIMAL(6,1) DEFAULT 0,
-      stock INT DEFAULT 0,
-      child TINYINT(1) DEFAULT 0,
-      INDEX idx_date (date),
-      INDEX idx_menu (menu_id)
-    )`,
-    `CREATE TABLE IF NOT EXISTS menus (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(200) NOT NULL,
-      cat VARCHAR(50) DEFAULT '기타',
-      price DECIMAL(6,1) DEFAULT 0,
-      stock INT DEFAULT 0,
-      child TINYINT(1) DEFAULT 0,
-      img_url VARCHAR(1000) DEFAULT '',
-      icon VARCHAR(1000) DEFAULT '',
-      menu_desc TEXT,
-      count INT DEFAULT 0,
-      updated_at BIGINT DEFAULT 0,
-      UNIQUE KEY uq_name_cat (name, cat)
-    )`,
-    // 카테고리 진짜 원본 — 이름이 아니라 id로 참조한다. menu_id/daily_menus 관계와 같은 방식.
-    // menus.cat / daily_menus.cat 은 화면 렌더용 비정규화 캐시로 남겨두고, 이름이 바뀌면 카테고리
-    // 저장 시(POST /api/settings) 그 캐시도 함께 갱신한다 — 메뉴 이름 rename 전파와 같은 패턴.
-    `CREATE TABLE IF NOT EXISTS categories (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(50) NOT NULL UNIQUE,
-      color VARCHAR(20) DEFAULT '#888780',
-      sort_order INT DEFAULT 0,
-      created_at DATETIME DEFAULT NOW()
-    )`,
-    `CREATE TABLE IF NOT EXISTS orders (
-      id VARCHAR(100) PRIMARY KEY,
-      date DATE,
-      time VARCHAR(20),
-      name VARCHAR(100),
-      phone VARCHAR(30),
-      addr VARCHAR(500),
-      memo VARCHAR(1000),
-      items JSON,
-      total INT DEFAULT 0,
-      status VARCHAR(30) DEFAULT 'pending',
-      admin_reply TEXT,
-      reply_at DATETIME,
-      additional_request TEXT,
-      addreq_acked TINYINT(1) DEFAULT 0,
-      is_reorder TINYINT(1) DEFAULT 0,
-      device_id VARCHAR(64),
-      reserve_date DATE NULL,
-      created_at DATETIME DEFAULT NOW()
-    )`,
-    `CREATE TABLE IF NOT EXISTS customers_master (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(100),
-      phone VARCHAR(30) NOT NULL,
-      addr1 VARCHAR(500) NOT NULL,
-      addr2 VARCHAR(500) DEFAULT NULL,
-      addr3 VARCHAR(500) DEFAULT NULL,
-      memo VARCHAR(200) DEFAULT '',
-      device_id VARCHAR(100) DEFAULT NULL,
-      created_at DATETIME DEFAULT NOW(),
-      updated_at DATETIME DEFAULT NOW() ON UPDATE NOW(),
-      UNIQUE KEY uq_cm_phone (phone)
-    )`,
-    `CREATE TABLE IF NOT EXISTS settings (
-      k VARCHAR(100) PRIMARY KEY,
-      v TEXT
-    )`,
-    `CREATE TABLE IF NOT EXISTS access_log (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      created_at DATETIME DEFAULT NOW(),
-      ip VARCHAR(100),
-      referrer VARCHAR(500),
-      page VARCHAR(100)
-    )`,
-    // 고객 개인별 취향 추적 — 갤러리에서 메뉴 상세를 열어본 기록(관심 신호)
-    `CREATE TABLE IF NOT EXISTS menu_click_log (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      device_id VARCHAR(64),
-      menu_name VARCHAR(200),
-      cat VARCHAR(50),
-      created_at DATETIME DEFAULT NOW(),
-      INDEX idx_device (device_id)
-    )`,
-    // 고객 개인별 페르소나 파악 — AI 추천에서 실제로 "메뉴 적용"한 조건/결과 기록
-    `CREATE TABLE IF NOT EXISTS recommend_selection_log (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      device_id VARCHAR(64),
-      scope VARCHAR(20),
-      conditions JSON,
-      picks JSON,
-      reason TEXT,
-      created_at DATETIME DEFAULT NOW(),
-      INDEX idx_device (device_id)
-    )`,
-    // 시스템 로그 — AI추천 API 호출(토큰 비용) / 주문 고객정보 / 비정상 접근 / 서버 에러
-    `CREATE TABLE IF NOT EXISTS system_log (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      created_at DATETIME DEFAULT NOW(),
-      type VARCHAR(30),
-      summary VARCHAR(500),
-      detail TEXT,
-      ip VARCHAR(100),
-      device_id VARCHAR(64),
-      INDEX idx_type (type),
-      INDEX idx_created (created_at)
-    )`,
-    // 식재료 재고 — 메뉴 창고 > 식재료 입력. 재고 목록 전체를 통째로 저장(교체)한다. date는 입력일(목록 정렬 기준).
-    // amount는 사입금액, 원 단위(메뉴 가격의 천원 단위와 다름).
-    `CREATE TABLE IF NOT EXISTS ingredient_purchases (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      date DATE NOT NULL,
-      name VARCHAR(200) NOT NULL,
-      qty VARCHAR(100) DEFAULT '',
-      amount INT DEFAULT 0,
-      created_at DATETIME DEFAULT NOW(),
-      INDEX idx_date (date)
-    )`,
-    // AI 추천 메뉴 묶음 — 메뉴 창고에서 받은 AI 추천을 날짜당 한 묶음으로 보관(실제 구성 이력 daily_menus_archive와 별개).
-    // items: [{name,cat,price,child,stock}] — stock은 AI가 제안한 재고 수량
-    `CREATE TABLE IF NOT EXISTS ai_menu_bundles (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      date DATE NOT NULL,
-      items JSON NOT NULL,
-      note VARCHAR(1000) DEFAULT '',
-      created_at DATETIME DEFAULT NOW(),
-      UNIQUE KEY uq_date (date)
-    )`
-  ];
+  // DDL은 schema.js (PostgreSQL) — 이관 스크립트와 같은 정의를 공유한다
+  const sqls = SCHEMA_SQLS;
   const conn = await pool.getConnection();
   try {
     for (const sql of sqls) await conn.execute(sql);
-    // ADD COLUMN IF NOT EXISTS 는 MySQL 8.0.29 이상에서만 지원되어 버전을 확신할 수 없다.
-    // information_schema로 존재 여부를 직접 확인하는 방식은 모든 버전에서 동작한다.
+    // 아래 컬럼들은 schema.js CREATE TABLE에 이미 포함돼 있다. 예전 스키마로 만들어진 DB 대비 안전장치로만 남긴다.
     await _ensureColumn(conn, 'menus', 'cat_id', 'cat_id INT NULL');
     await _ensureColumn(conn, 'daily_menus', 'cat_id', 'cat_id INT NULL');
     await _ensureColumn(conn, 'system_log', 'device_id', 'device_id VARCHAR(64) NULL');
@@ -2398,18 +2251,14 @@ async function _migrateDailyMenusArchiveBackfill(conn) {
      SELECT date,menu_id,name,cat,cat_id,price,stock,child FROM daily_menus`
   );
   await conn.execute(
-    "INSERT INTO settings (k,v) VALUES ('dailyMenusArchiveBackfillV1','1') ON DUPLICATE KEY UPDATE v='1'"
+    "INSERT INTO settings (k,v) VALUES ('dailyMenusArchiveBackfillV1','1') ON CONFLICT (k) DO UPDATE SET v='1'"
   );
   console.log('daily_menus_archive 백필 완료');
 }
 
 async function _ensureColumn(conn, table, column, ddl) {
-  const [[row]] = await conn.execute(
-    'SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?',
-    [table, column]
-  );
-  if (row.n > 0) return;
-  await conn.execute(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  // PG는 ADD COLUMN IF NOT EXISTS 를 지원한다 (column 인자는 호출부 가독성용으로 유지)
+  await conn.execute(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${ddl}`);
 }
 
 // 카테고리를 이름 기반(settings.categories JSON / menus.cat 문자열)에서 id 기반(categories 테이블)으로
@@ -2433,7 +2282,7 @@ async function _migrateCategoriesToTable(conn) {
   }
   for (const c of seed) {
     if (!c || !c.name) continue;
-    await conn.execute('INSERT IGNORE INTO categories (name,color) VALUES (?,?)', [c.name, c.color || '#888780']);
+    await conn.execute('INSERT INTO categories (name,color) VALUES (?,?) ON CONFLICT (name) DO NOTHING', [c.name, c.color || '#888780']);
   }
   // 2) 이미 메뉴에 쓰이고 있는데 목록엔 없던 카테고리명도 빠짐없이 만든다(고아 방지)
   const [orphans] = await conn.execute(
@@ -2443,14 +2292,14 @@ async function _migrateCategoriesToTable(conn) {
      ) x WHERE cat NOT IN (SELECT name FROM categories)`
   );
   for (const o of orphans) {
-    await conn.execute('INSERT IGNORE INTO categories (name,color) VALUES (?,?)', [o.cat, '#888780']);
+    await conn.execute('INSERT INTO categories (name,color) VALUES (?,?) ON CONFLICT (name) DO NOTHING', [o.cat, '#888780']);
   }
   // 3) 이름으로 매칭해 cat_id 백필 (이후로는 id가 원본, cat 문자열은 캐시)
-  await conn.execute('UPDATE menus m JOIN categories c ON c.name=m.cat SET m.cat_id=c.id WHERE m.cat_id IS NULL');
-  await conn.execute('UPDATE daily_menus d JOIN categories c ON c.name=d.cat SET d.cat_id=c.id WHERE d.cat_id IS NULL');
+  await conn.execute('UPDATE menus m SET cat_id=c.id FROM categories c WHERE c.name=m.cat AND m.cat_id IS NULL');
+  await conn.execute('UPDATE daily_menus d SET cat_id=c.id FROM categories c WHERE c.name=d.cat AND d.cat_id IS NULL');
   // 4) 예전 JSON 원본은 정리 — 이제 GET /api/settings 는 categories 테이블만 본다
   await conn.execute("DELETE FROM settings WHERE k='categories'");
-  await conn.execute("INSERT INTO settings (k,v) VALUES ('categoriesMigratedV1','1') ON DUPLICATE KEY UPDATE v='1'");
+  await conn.execute("INSERT INTO settings (k,v) VALUES ('categoriesMigratedV1','1') ON CONFLICT (k) DO UPDATE SET v='1'");
   console.log('카테고리 id 기반 마이그레이션 완료');
 }
 
@@ -2459,7 +2308,7 @@ async function _resolveCatId(conn, name) {
   const n = (name || '').trim() || '기타';
   const [[row]] = await conn.execute('SELECT id FROM categories WHERE name=?', [n]);
   if (row) return row.id;
-  const [ins] = await conn.execute('INSERT INTO categories (name,color) VALUES (?,?)', [n, '#888780']);
+  const [ins] = await conn.execute('INSERT INTO categories (name,color) VALUES (?,?) RETURNING id', [n, '#888780']);
   return ins.insertId;
 }
 // 여러 항목을 한 번에 저장할 때 항목마다 _resolveCatId를 부르면(카테고리는 몇 개 안 되는데
@@ -2473,7 +2322,7 @@ async function _resolveCatIds(conn, names) {
   rows.forEach(r => { map[r.name] = r.id; });
   for (const n of uniq) {
     if (map[n] == null) {
-      const [ins] = await conn.execute('INSERT INTO categories (name,color) VALUES (?,?)', [n, '#888780']);
+      const [ins] = await conn.execute('INSERT INTO categories (name,color) VALUES (?,?) RETURNING id', [n, '#888780']);
       map[n] = ins.insertId;
     }
   }
@@ -2507,7 +2356,7 @@ async function _saveCategories(conn, list) {
         seenIds.add(byName.id);
         await conn.execute('UPDATE categories SET color=?,sort_order=? WHERE id=?', [color, order, byName.id]);
       } else {
-        const [ins] = await conn.execute('INSERT INTO categories (name,color,sort_order) VALUES (?,?,?)', [name, color, order]);
+        const [ins] = await conn.execute('INSERT INTO categories (name,color,sort_order) VALUES (?,?,?) RETURNING id', [name, color, order]);
         seenIds.add(ins.insertId);
       }
     }
