@@ -24,7 +24,7 @@ def normalize_price(p):
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 # ──────────────────────────────────────────────────────────────
-API_URL = 'https://myfood01-production.up.railway.app'
+API_URL = 'https://myfood01.onrender.com'
 FILE    = r"C:\Users\user\Documents\522 금요일 메뉴입니다.txt"
 # ──────────────────────────────────────────────────────────────
 

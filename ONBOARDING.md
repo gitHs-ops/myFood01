@@ -60,7 +60,7 @@ npx serve -l 5174 .
 | 대상 | 방식 |
 |---|---|
 | 프론트 (정적 HTML) | GitHub Pages — `main` 브랜치 push 시 자동 반영. `https://giths-ops.github.io/myFood01/` |
-| 백엔드 (API) | Railway — 저장소 루트 `Procfile`(`web: node server/server.js`) 기준 `main` push 시 자동 배포. `https://myfood01-production.up.railway.app` |
+| 백엔드 (API) | Railway — 저장소 루트 `Procfile`(`web: node server/server.js`) 기준 `main` push 시 자동 배포. `https://myfood01.onrender.com` |
 
 이 프로젝트는 **커밋 + push를 확인 없이 바로 진행하는 게 기본 워크플로우**다. 즉 `main`에 올라간 변경은 곧바로 두 서비스에 반영된다고 보면 된다. 실험적인 변경은 로컬에서 충분히 검증 후 올릴 것.
 

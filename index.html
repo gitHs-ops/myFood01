@@ -175,7 +175,7 @@ footer{
 
 <script>
 (function(){
-  var API_URL='https://myfood01-production.up.railway.app';
+  var API_URL='https://myfood01.onrender.com';
   var ref=(document.referrer||'').slice(0,200);
   fetch('https://api.ipify.org?format=json').then(function(r){return r.json();}).then(function(d){
     fetch(API_URL+'/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:d.ip||'',ref:ref,page:'index'})}).catch(function(){});

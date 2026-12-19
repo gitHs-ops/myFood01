@@ -9,7 +9,7 @@ import requests, json, sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 GAS_URL = 'https://script.google.com/macros/s/AKfycbwtXJL4_lMynbG4U13PqbnPOiTp15evyw0BPPQ0A9aV5QYlI5dSQB4Ru-8BOqVR9RPq1w/exec'
-API_URL = 'https://myfood01-production.up.railway.app'
+API_URL = 'https://myfood01.onrender.com'
 
 print('=== 구글 시트 → MySQL 설정 마이그레이션 ===')
 

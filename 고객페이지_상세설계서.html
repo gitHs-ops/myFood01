@@ -130,7 +130,7 @@
 └────────┼─────────────────────────────────────────────────────────────────────────────┘
          │ fetch (REST / JSON)              ▲ EventSource (SSE: /api/events)
          ▼                                  │
-┌──────────────────────── Railway: myfood01-production.up.railway.app ─────────────────┐
+┌──────────────────────── Railway: myfood01.onrender.com ─────────────────┐
 │   server/server.js  (Express + cors + mysql2/promise)                                │
 │   ┌────────────────────────────────────────────────────────────────────────┐        │
 │   │ /api/menu/:date   /api/orders   /api/customers-master   /api/settings    │        │
@@ -165,13 +165,13 @@
   <tr><td>Backend</td><td>Node.js, Express 4, cors, mysql2/promise, dotenv</td></tr>
   <tr><td>Database</td><td>MySQL (connection pool, <code>timezone:'+09:00'</code>, connectionLimit 10)</td></tr>
   <tr><td>실시간</td><td>SSE(Server-Sent Events) — <code>text/event-stream</code>, 25초 heartbeat</td></tr>
-  <tr><td>호스팅</td><td>Railway (<code>https://myfood01-production.up.railway.app</code>), <code>Procfile</code> 기동</td></tr>
+  <tr><td>호스팅</td><td>Railway (<code>https://myfood01.onrender.com</code>), <code>Procfile</code> 기동</td></tr>
   <tr><td>정적 서빙</td><td><code>express.static(repo 루트)</code> — HTML/이미지 파일 직접 서빙</td></tr>
   <tr><td>외부 연동</td><td>Google Apps Script Web App (SMS 프록시 / 카카오 알림톡), Anthropic Messages API (AI 추천, <code>model:'claude-sonnet-5'</code>, <code>ANTHROPIC_API_KEY</code> 환경변수)</td></tr>
   <tr><td>클라이언트 저장</td><td>localStorage는 <code>onban_device_id</code>(기기 식별, onban01.html·이미지갤러리 공통)와 <code>orders</code>(주문내역 캐시) 두 키뿐. 설정·계좌·관리자연락처·카테고리는 전부 서버가 원본이며 로컬에 저장하지 않는다(2026-08-08 정리)</td></tr>
 </table>
 
-<div class="note">📌 <strong>API_URL 상수</strong>: 프론트엔드는 <code>var API_URL='https://myfood01-production.up.railway.app'</code> 로 고정된 백엔드를 호출한다. 서버 포트는 <code>process.env.PORT || 3000</code>.</div>
+<div class="note">📌 <strong>API_URL 상수</strong>: 프론트엔드는 <code>var API_URL='https://myfood01.onrender.com'</code> 로 고정된 백엔드를 호출한다. 서버 포트는 <code>process.env.PORT || 3000</code>.</div>
 
 <hr>
 

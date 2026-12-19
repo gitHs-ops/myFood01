@@ -25,7 +25,7 @@ progress{width:100%;height:10px;border-radius:5px;margin:8px 0;}
 <body>
 <h2>구글시트 날짜별 메뉴 → MySQL 이행</h2>
 <p>구글시트의 날짜별 메뉴 탭을 모두 읽어 Railway MySQL <code>daily_menus</code> 테이블로 이행합니다.<br>
-반드시 <strong>myfood01-production.up.railway.app</strong> 도메인에서 실행하세요.</p>
+반드시 <strong>myfood01.onrender.com</strong> 도메인에서 실행하세요.</p>
 <div class="btns">
   <button id="btnStart" onclick="run()">▶ 이행 시작</button>
   <button onclick="location.href='menu-manager.html'">← 관리자로 돌아가기</button>
@@ -36,7 +36,7 @@ progress{width:100%;height:10px;border-radius:5px;margin:8px 0;}
 <script>
 var GAS_URL   = 'https://script.google.com/macros/s/AKfycbwtXJL4_lMynbG4U13PqbnPOiTp15evyw0BPPQ0A9aV5QYlI5dSQB4Ru-8BOqVR9RPq1w/exec';
 var SHEET_ID  = '1_jAZK1zwob2zbiOwKRYzmpKkaswOAi4RUGC043ujiLo';
-var API_URL   = 'https://myfood01-production.up.railway.app';
+var API_URL   = 'https://myfood01.onrender.com';
 
 function log(msg, cls){
   var d=document.getElementById('result');

@@ -27,7 +27,7 @@ hr{border:none;border-top:1px solid #333;margin:16px 0;}
 <body>
 <h2>localStorage → MySQL 마이그레이션</h2>
 <p>브라우저 localStorage의 모든 데이터를 Railway MySQL로 이전합니다.<br>
-반드시 <strong>myfood01-production.up.railway.app</strong> 도메인에서 실행하세요.</p>
+반드시 <strong>myfood01.onrender.com</strong> 도메인에서 실행하세요.</p>
 
 <div class="btns">
   <button id="btnStart" onclick="runMigration()">▶ 마이그레이션 시작</button>
@@ -37,7 +37,7 @@ hr{border:none;border-top:1px solid #333;margin:16px 0;}
 <div id="result"></div>
 
 <script>
-var API_URL = 'https://myfood01-production.up.railway.app';
+var API_URL = 'https://myfood01.onrender.com';
 var report = {};
 
 function log(msg, cls) {

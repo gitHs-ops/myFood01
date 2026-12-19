@@ -2,6 +2,23 @@ require('dotenv').config();
 const express = require('express');
 const cors    = require('cors');
 const path    = require('path');
+
+// ── Railway 안내 모드 (2026-12-20 Render 이전) ─────────────────────
+// Railway에서 실행되면 DB에 전혀 접속하지 않고, 새 주소(Render)로 안내만 한다.
+// (CommonJS 모듈 최상위 return — 아래 DB require·initDB·라우트는 실행되지 않음)
+const MOVED_TO = 'https://myfood01.onrender.com';
+if (process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME || process.env.RAILWAY_SERVICE_ID) {
+  const movedApp = express();
+  movedApp.use(cors());
+  movedApp.get('/health', (req, res) => res.json({ ok: true, mode: 'moved', to: MOVED_TO }));
+  movedApp.all(/^\/api(\/|$)/, (req, res) =>
+    res.status(503).json({ success: false, error: '서버 주소가 바뀌었어요. 화면을 새로고침해 주세요.' }));
+  movedApp.use((req, res) => res.redirect(301, MOVED_TO + req.originalUrl));
+  const movedPort = process.env.PORT || 3000;
+  movedApp.listen(movedPort, () => console.log(`[moved] Railway 안내 모드 → ${MOVED_TO} (port ${movedPort})`));
+  return;
+}
+
 // DB: PostgreSQL (2026-10 MySQL에서 이행). mysql2 호환 어댑터 — 상세는 db.js 주석 참고
 const { pool, PG_ERR } = require('./db');
 const { SCHEMA_SQLS }  = require('./schema');
@@ -15,7 +32,7 @@ const PORT = process.env.PORT || 3000;
 // "읽기는 되는데 저장·삭제만 전부 실패"하는 형태로 나타난다.
 const ALLOWED_ORIGINS = [
   'https://giths-ops.github.io',                    // 프로덕션 GitHub Pages
-  'https://myfood01-production.up.railway.app',     // 이 서버 자신 (정적 HTML 직접 접속용)
+  'https://myfood01.onrender.com',     // 이 서버 자신 (정적 HTML 직접 접속용)
   'http://localhost:3000',                          // 로컬 개발
   'http://127.0.0.1:3000',
   'http://localhost:5174',                          // npx serve -l 5174 (ONBOARDING.md 기준)
@@ -377,7 +394,7 @@ app.get('/api/events', (req, res) => {
 // build 표식 — 설정을 바꾸기 전에 배포가 실제로 반영됐는지 확인하는 용도
 // 배포 반영 확인용 — build는 서버를 고칠 때 올리는 표식, commit은 Railway가 배포할 때 넣어 주는 커밋(로컬에선 없음).
 // 화면(GitHub Pages)만 새로 뜨고 서버가 옛 버전이면 기능이 어긋나므로, 병합 뒤 여기서 commit이 바뀌었는지 본다.
-app.get('/health', (req, res) => res.json({ ok: true, build: 'ingredient-stock-1', commit: (process.env.RAILWAY_GIT_COMMIT_SHA || '').slice(0, 7) || undefined }));
+app.get('/health', (req, res) => res.json({ ok: true, build: 'pg-render-1', commit: (process.env.RAILWAY_GIT_COMMIT_SHA || '').slice(0, 7) || undefined }));
 
 // ══════════════════════════════════════════════════════════════
 // 메뉴 창고 (등록된모든메뉴)
