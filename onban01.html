@@ -667,13 +667,6 @@ select.reserve-info-inp{appearance:none;-webkit-appearance:none;background:#fff 
 <!-- ════ 페이지: 메뉴 목록 ════ -->
 <div id="page-list" class="page active">
   <div class="date-banner" id="dateBanner"><span id="dateBannerText">오늘의 메뉴</span><a href="온반_메뉴_이미지갤러리.html" class="date-gallery-btn">🖼️ 이미지갤러리</a><span id="dateRefreshCountdown" class="date-refresh-countdown">🔄 10</span></div>
-  <div id="testDateBar" style="display:none;align-items:center;justify-content:center;gap:6px;padding:6px 14px;background:#fff3cd;color:#856404;font-size:12px;font-weight:700;">
-    🧪 테스트 날짜
-    <button onclick="_testShiftDate(-1)" style="width:26px;height:26px;border-radius:50%;border:1px solid #e0c36a;background:#fff;cursor:pointer;font-weight:700;">‹</button>
-    <input type="date" id="testDateInput" onchange="_setTestDate(this.value)" style="height:26px;border:1px solid #e0c36a;border-radius:6px;padding:0 6px;font-family:inherit;font-size:12px;">
-    <button onclick="_testShiftDate(1)" style="width:26px;height:26px;border-radius:50%;border:1px solid #e0c36a;background:#fff;cursor:pointer;font-weight:700;">›</button>
-    <button onclick="_setTestDate('')" style="height:26px;border-radius:13px;border:1px solid #e0c36a;background:#fff;cursor:pointer;font-weight:700;padding:0 10px;font-family:inherit;font-size:12px;">오늘</button>
-  </div>
   <div id="menuListEventCard"></div>
   <div id="menuListDiscountCard"></div>
   <div class="cat-tabs" id="catTabs"></div>
@@ -995,24 +988,7 @@ var selectedMenuIds=new Set(); // 체크박스 선택 항목
 var orderItems=[];
 var ordererInfo={name:'',phone:'',addr:'',memo:'',additionalRequest:''};
 var lastOrderTotal=0;
-// ── 테스트용 날짜 변경(임시) — URL에 ?test=1 또는 ?date=YYYY-MM-DD 가 있을 때만 상단에 날짜 바가 뜬다.
-//    _TEST_DATE가 잡히면 "오늘"로 쓰는 모든 곳(메뉴 조회·주문 날짜·할인 메뉴 게시일 판정·예약 이벤트 기한)이 그 날짜를 따른다.
-var _TEST_DATE=null;
-(function(){try{var p=new URLSearchParams(window.location.search);var d=p.get('date');if(d&&/^\d{4}-\d{2}-\d{2}$/.test(d))_TEST_DATE=d;window._TEST_MODE=p.has('test')||!!_TEST_DATE;}catch(e){}})();
-function _todayISO(){return _TEST_DATE||toISO(new Date());}
-function _setTestDate(v){
-  _TEST_DATE=(v&&/^\d{4}-\d{2}-\d{2}$/.test(v))?v:null;
-  _renderTestBar();loadMenus();loadDiscountData();
-  var h=document.getElementById('page-history');if(h&&h.classList.contains('active'))renderHistory();
-  var dc=document.getElementById('page-discount');if(dc&&dc.classList.contains('active'))loadDiscountMenus();
-}
-function _testShiftDate(n){var b=new Date(_todayISO()+'T00:00:00');b.setDate(b.getDate()+n);_setTestDate(toISO(b));}
-function _renderTestBar(){
-  var bar=document.getElementById('testDateBar');if(!bar)return;
-  if(!window._TEST_MODE){bar.style.display='none';return;}
-  bar.style.display='flex';document.getElementById('testDateInput').value=_todayISO();
-}
-var menuDate=_todayISO();
+var menuDate=toISO(new Date());
 var _reserveAllMenus=[];
 var _reserveCat='전체';
 var _reserveSel={};
@@ -1277,7 +1253,7 @@ function trackMenuClick(name,cat){
   }).catch(function(){});
 }
 function loadMenus(silent,cb){
-  var iso=_todayISO();
+  var iso=toISO(new Date());
   menuDate=iso;
   var label=new Date(iso+'T00:00:00').toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short'});
   if(!silent)document.getElementById('dateBannerText').textContent=label+' 오늘의 메뉴 불러오는 중...';
@@ -2062,7 +2038,7 @@ function closeAddrList(e){
 
 // ── 주문 직전 최신 재고 확인 (동시 주문 품절 방지) ──
 function verifyStock(onResult){
-  var iso=_todayISO();
+  var iso=toISO(new Date());
   fetch(API_URL+'/api/menu/'+iso,{cache:'no-store'})
     .then(function(r){
       // 404 = 관리자가 오늘 메뉴를 전부 삭제한 상태 — 장바구니에 남은 항목은 전부 품절로 취급해야 한다.
@@ -2103,7 +2079,7 @@ function saveOrder(cb){
   var total=orderItems.reduce(function(s,c){return s+c.price*c.qty;},0)+_deliveryFee;
   var order={
     id:'ORD'+Date.now(),
-    date:_todayISO(),
+    date:toISO(new Date()),
     time:new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}),
     name:ordererInfo.name,
     phone:ordererInfo.phone,
@@ -3168,7 +3144,7 @@ function loadDiscountData(cb){
   .then(function(r){return r.json();})
   .then(function(d){
     var dm=(d&&d.success&&d.data&&d.data.discountMenu)||null;
-    _discountData=(dm&&Array.isArray(dm.items)&&dm.items.length&&dm.date===_todayISO())?dm:null;
+    _discountData=(dm&&Array.isArray(dm.items)&&dm.items.length&&dm.date===toISO(new Date()))?dm:null;
     _renderDiscountCard();
     if(cb)cb();
   })
@@ -3255,7 +3231,7 @@ function loadReserveEvent(){
   .then(function(d){
     var ev=(d&&d.success&&d.data&&d.data.reserveEvent)||null;
     _reserveEventItems=(d&&d.success&&d.data&&Array.isArray(d.data.reserveEventMenu))?d.data.reserveEventMenu:[];
-    _reserveEventData=(ev&&ev.deadline&&ev.deadline>=_todayISO()&&_reserveEventItems.length)?ev:null;
+    _reserveEventData=(ev&&ev.deadline&&ev.deadline>=toISO(new Date())&&_reserveEventItems.length)?ev:null;
     _renderReserveEventCard();
     _mergeReserveEventItems();
   })
@@ -3592,7 +3568,7 @@ function submitReserveOrder(){
   var total=itemsTotal+deliveryFee;
   var order={
     id:(_discountMode?'DC':'RSV')+Date.now(),
-    date:_discountMode?_todayISO():menuDate,   // 할인 주문은 오늘 날짜의 일반 주문
+    date:_discountMode?toISO(new Date()):menuDate,   // 할인 주문은 오늘 날짜의 일반 주문
     time:new Date().toTimeString().slice(0,8),
     name:name,phone:phone,addr:addr,memo:memo,
     additionalRequest:req||'',
@@ -3646,7 +3622,7 @@ function submitReserveOrder(){
 }
 
 window.onload=function(){
-  _renderTestBar();loadDiscountData();   // 첫 화면 "오늘의 할인 메뉴" 카드
+  loadDiscountData();   // 첫 화면 "오늘의 할인 메뉴" 카드
   // 관리자가 바꾼 카테고리 색을 반영. 늦게 도착하면 이미 그려진 화면만 다시 칠한다.
   loadCatColorsFromServer(function(changed){
     if(changed){renderCatTabs();renderMenuGrid();}
